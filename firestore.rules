@@ -1,0 +1,366 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.isAdmin == true;
+    }
+
+    function isNotDisabled() {
+      return isSignedIn()
+        && (!exists(/databases/$(database)/documents/users/$(request.auth.uid))
+            || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.disabled != true);
+    }
+
+    function validCategory(cat) {
+      return cat in ['Sketches', 'Paintings', 'Digital Art', 'Traditional Art', 'Others'];
+    }
+
+    // 1. ADMINS COLLECTION (Manage strictly via Firebase Console only)
+    match /admins/{uid} {
+      allow get: if isOwner(uid) || isAdmin();
+      allow list, create, update, delete: if false;
+    }
+
+    // 2. USERS COLLECTION
+    match /users/{uid} {
+      allow read: if true;
+
+      allow create: if isOwner(uid)
+        && request.resource.data.uid == uid
+        && request.resource.data.role == 'artist'
+        && request.resource.data.approvedArtworkCount == 0
+        && request.resource.data.disabled == false
+        && !('verified' in request.resource.data)
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() >= 2
+        && request.resource.data.displayName.size() <= 50;
+
+      allow update: if isAdmin()
+        || (
+          isOwner(uid)
+          && isNotDisabled()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'displayName',
+            'username',
+            'specialty',
+            'bio',
+            'location',
+            'websiteUrl',
+            'commissionsOpen',
+            'commissionRate',
+            'commissionNote',
+            'photoURL'
+          ])
+          && request.resource.data.displayName is string
+          && request.resource.data.displayName.size() >= 2
+          && request.resource.data.displayName.size() <= 50
+          && (!('username' in request.resource.data)
+              || (request.resource.data.username is string
+                  && request.resource.data.username.matches('^([a-z0-9_]{3,24})?$')))
+          && (!('specialty' in request.resource.data)
+              || (request.resource.data.specialty is string && request.resource.data.specialty.size() <= 80))
+          && request.resource.data.bio is string
+          && request.resource.data.bio.size() <= 400
+          && request.resource.data.location is string
+          && request.resource.data.location.size() <= 80
+          && (!('websiteUrl' in request.resource.data)
+              || (request.resource.data.websiteUrl is string && request.resource.data.websiteUrl.size() <= 200))
+          && (!('commissionsOpen' in request.resource.data)
+              || request.resource.data.commissionsOpen is bool)
+          && (!('commissionRate' in request.resource.data)
+              || (request.resource.data.commissionRate is string && request.resource.data.commissionRate.size() <= 60))
+          && (!('commissionNote' in request.resource.data)
+              || (request.resource.data.commissionNote is string && request.resource.data.commissionNote.size() <= 300))
+          && request.resource.data.photoURL is string
+        );
+
+      allow delete: if false;
+    }
+
+    // 3. V3 USERNAMES REGISTRY
+    match /usernames/{handle} {
+      allow read: if true;
+
+      allow create: if isNotDisabled()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.username == handle
+        && handle.matches('^[a-z0-9_]{3,24}$');
+
+      allow update: if false;
+
+      allow delete: if isSignedIn()
+        && (resource.data.uid == request.auth.uid || isAdmin());
+    }
+
+    // 4. ARTWORKS COLLECTION (Includes V4 safe +1 viewCount increment)
+    match /artworks/{artworkId} {
+      allow read: if resource.data.status == 'approved'
+        || isAdmin()
+        || (isSignedIn() && resource.data.artistId == request.auth.uid);
+
+      allow create: if isNotDisabled()
+        && request.resource.data.artistId == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.voteCount == 0
+        && validCategory(request.resource.data.category)
+        && request.resource.data.title is string
+        && request.resource.data.title.size() >= 3
+        && request.resource.data.title.size() <= 100
+        && request.resource.data.description is string
+        && request.resource.data.description.size() >= 10
+        && request.resource.data.description.size() <= 1200
+        && request.resource.data.imageUrl is string
+        && request.resource.data.imageUrl.matches('^https://.*')
+        && (!('toolsUsed' in request.resource.data)
+            || (request.resource.data.toolsUsed is string && request.resource.data.toolsUsed.size() <= 120))
+        && (!('tags' in request.resource.data)
+            || (request.resource.data.tags is list && request.resource.data.tags.size() <= 5))
+        && (!('wipImages' in request.resource.data)
+            || (request.resource.data.wipImages is list && request.resource.data.wipImages.size() <= 2))
+        && (!('wipPublicIds' in request.resource.data)
+            || (request.resource.data.wipPublicIds is list && request.resource.data.wipPublicIds.size() <= 2))
+        && (
+          request.resource.data.challengeId == null
+          || (
+            exists(/databases/$(database)/documents/challenges/$(request.resource.data.challengeId))
+            && get(/databases/$(database)/documents/challenges/$(request.resource.data.challengeId)).data.status == 'active'
+            && get(/databases/$(database)/documents/challenges/$(request.resource.data.challengeId)).data.endDate > request.time
+          )
+        );
+
+      allow update: if isAdmin()
+        || (
+          // Atomic vote increment/decrement
+          isNotDisabled()
+          && resource.data.status == 'approved'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['voteCount', 'updatedAt'])
+          && (
+            (
+              request.resource.data.voteCount == resource.data.voteCount + 1
+              && !exists(/databases/$(database)/documents/votes/$(request.auth.uid + '_' + artworkId))
+              && existsAfter(/databases/$(database)/documents/votes/$(request.auth.uid + '_' + artworkId))
+            )
+            || (
+              resource.data.voteCount > 0
+              && request.resource.data.voteCount == resource.data.voteCount - 1
+              && exists(/databases/$(database)/documents/votes/$(request.auth.uid + '_' + artworkId))
+              && !existsAfter(/databases/$(database)/documents/votes/$(request.auth.uid + '_' + artworkId))
+            )
+          )
+        )
+        || (
+          // Safe +1 view counter for approved public artworks
+          resource.data.status == 'approved'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewCount'])
+          && request.resource.data.viewCount is int
+          && (
+            (!('viewCount' in resource.data) && request.resource.data.viewCount == 1)
+            || ('viewCount' in resource.data && request.resource.data.viewCount == resource.data.viewCount + 1)
+          )
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    // 5. VOTES COLLECTION
+    match /votes/{voteId} {
+      allow get: if isSignedIn()
+        && (voteId.matches('^' + request.auth.uid + '_.*') || isAdmin());
+
+      allow list: if isAdmin();
+
+      allow create: if isNotDisabled()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.artworkId is string
+        && voteId == request.auth.uid + '_' + request.resource.data.artworkId
+        && request.resource.data.voteId == voteId
+        && getAfter(/databases/$(database)/documents/artworks/$(request.resource.data.artworkId)).data.voteCount
+           == get(/databases/$(database)/documents/artworks/$(request.resource.data.artworkId)).data.voteCount + 1;
+
+      allow update: if false;
+
+      allow delete: if isAdmin()
+        || (
+          isNotDisabled()
+          && resource.data.userId == request.auth.uid
+          && voteId == request.auth.uid + '_' + resource.data.artworkId
+          && getAfter(/databases/$(database)/documents/artworks/$(resource.data.artworkId)).data.voteCount
+             == get(/databases/$(database)/documents/artworks/$(resource.data.artworkId)).data.voteCount - 1
+        );
+    }
+
+    // 6. CHALLENGES COLLECTION
+    match /challenges/{challengeId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    // 7. REPORTS COLLECTION
+    match /reports/{reportId} {
+      allow read: if isAdmin();
+
+      allow create: if isNotDisabled()
+        && request.resource.data.reporterId == request.auth.uid
+        && request.resource.data.status == 'open'
+        && request.resource.data.artworkId is string
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() >= 3
+        && request.resource.data.reason.size() <= 400;
+
+      allow update, delete: if isAdmin();
+    }
+
+    // 8. V2 ARTIST PORTFOLIO COLLECTIONS
+    match /collections/{collectionId} {
+      allow read: if true;
+
+      allow create: if isNotDisabled()
+        && request.resource.data.artistId == request.auth.uid
+        && request.resource.data.title is string
+        && request.resource.data.title.size() >= 2
+        && request.resource.data.title.size() <= 60
+        && request.resource.data.description is string
+        && request.resource.data.description.size() <= 250
+        && request.resource.data.artworkIds is list
+        && request.resource.data.artworkIds.size() >= 1
+        && request.resource.data.artworkIds.size() <= 30;
+
+      allow update: if isNotDisabled()
+        && resource.data.artistId == request.auth.uid
+        && request.resource.data.artistId == resource.data.artistId
+        && request.resource.data.title is string
+        && request.resource.data.title.size() >= 2
+        && request.resource.data.title.size() <= 60
+        && request.resource.data.description is string
+        && request.resource.data.description.size() <= 250
+        && request.resource.data.artworkIds is list
+        && request.resource.data.artworkIds.size() >= 1
+        && request.resource.data.artworkIds.size() <= 30;
+
+      allow delete: if isOwner(resource.data.artistId) || isAdmin();
+    }
+
+    // 9. V2 SAVED ARTWORKS
+    match /savedArtworks/{saveId} {
+      allow read: if isSignedIn()
+        && (resource == null
+            ? saveId.matches('^' + request.auth.uid + '_.*')
+            : resource.data.userId == request.auth.uid);
+
+      allow create: if isNotDisabled()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.artworkId is string
+        && saveId == request.auth.uid + '_' + request.resource.data.artworkId;
+
+      allow update: if false;
+
+      allow delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+    }
+
+    // 10. V2 ARTWORK COMMENTS
+    match /comments/{commentId} {
+      allow read: if resource.data.status == 'visible' || isAdmin();
+
+      allow create: if isNotDisabled()
+        && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.status == 'visible'
+        && request.resource.data.artworkId is string
+        && exists(/databases/$(database)/documents/artworks/$(request.resource.data.artworkId))
+        && get(/databases/$(database)/documents/artworks/$(request.resource.data.artworkId)).data.status == 'approved'
+        && request.resource.data.text is string
+        && request.resource.data.text.size() >= 2
+        && request.resource.data.text.size() <= 500;
+
+      allow update: if false;
+
+      allow delete: if isOwner(resource.data.authorId) || isAdmin();
+    }
+
+    // 11. V2/V3/V4 NOTIFICATIONS
+    match /notifications/{notificationId} {
+      allow read: if isSignedIn()
+        && (resource.data.recipientId == request.auth.uid || isAdmin());
+
+      allow create: if isAdmin()
+        || (
+          isNotDisabled()
+          && request.resource.data.actorId == request.auth.uid
+          && request.resource.data.recipientId is string
+          && request.resource.data.recipientId != request.auth.uid
+          && request.resource.data.type in ['vote', 'comment', 'commission_inquiry']
+          && request.resource.data.read == false
+          && request.resource.data.title is string
+          && request.resource.data.title.size() <= 120
+          && request.resource.data.message is string
+          && request.resource.data.message.size() <= 300
+        );
+
+      allow update: if isSignedIn()
+        && resource.data.recipientId == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
+        && request.resource.data.read is bool;
+
+      allow delete: if isSignedIn()
+        && (resource.data.recipientId == request.auth.uid || isAdmin());
+    }
+
+    // 12. V3 COMMISSION INQUIRIES
+    match /commissionInquiries/{inquiryId} {
+      allow read: if isSignedIn()
+        && (resource.data.artistId == request.auth.uid
+            || resource.data.senderUid == request.auth.uid
+            || isAdmin());
+
+      allow create: if isNotDisabled()
+        && request.resource.data.senderUid == request.auth.uid
+        && request.resource.data.artistId is string
+        && request.resource.data.artistId != request.auth.uid
+        && exists(/databases/$(database)/documents/users/$(request.resource.data.artistId))
+        && get(/databases/$(database)/documents/users/$(request.resource.data.artistId)).data.commissionsOpen == true
+        && request.resource.data.status == 'new'
+        && request.resource.data.senderName is string
+        && request.resource.data.senderName.size() >= 2
+        && request.resource.data.senderName.size() <= 60
+        && request.resource.data.senderContact is string
+        && request.resource.data.senderContact.size() >= 5
+        && request.resource.data.senderContact.size() <= 120
+        && request.resource.data.budget is string
+        && request.resource.data.budget.size() >= 2
+        && request.resource.data.budget.size() <= 60
+        && request.resource.data.projectDetails is string
+        && request.resource.data.projectDetails.size() >= 15
+        && request.resource.data.projectDetails.size() <= 1000;
+
+      allow update: if isSignedIn()
+        && (resource.data.artistId == request.auth.uid || isAdmin())
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.status in ['new', 'replied', 'closed'];
+
+      allow delete: if isSignedIn()
+        && (resource.data.artistId == request.auth.uid || isAdmin());
+    }
+
+    // 13. V3 SITE CONFIG (Artist of the Week Spotlight)
+    match /siteConfig/{configId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    // 14. V4 OFFICIAL VERIFIABLE CERTIFICATES (Publicly verifiable, Admin-only issuance)
+    match /certificates/{certId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+  }
+}
