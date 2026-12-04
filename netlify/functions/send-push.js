@@ -1,31 +1,49 @@
-import admin from 'firebase-admin';
-import webpush from 'web-push';
+import { cert, getApps, initializeApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
+import { getFirestore } from 'firebase-admin/firestore';
+import * as webpushNamespace from 'web-push';
 
-function getFirebaseAdmin() {
-  if (!admin.apps.length) {
-    const projectId = process.env.FIREBASE_PROJECT_ID;
-    const clientEmail = process.env.FIREBASE_CLIENT_EMAIL;
-    const rawPrivateKey = process.env.FIREBASE_PRIVATE_KEY || '';
+const webpush = webpushNamespace.setVapidDetails
+  ? webpushNamespace
+  : webpushNamespace.default;
+
+function getFirebaseServices() {
+  if (!getApps().length) {
+    const projectId = (process.env.FIREBASE_PROJECT_ID || '').trim();
+    const clientEmail = (process.env.FIREBASE_CLIENT_EMAIL || '').trim();
+    const rawPrivateKey = (process.env.FIREBASE_PRIVATE_KEY || '').trim();
 
     if (!projectId || !clientEmail || !rawPrivateKey) {
       throw new Error('Missing Firebase Admin environment variables on Netlify.');
     }
 
-    admin.initializeApp({
-      credential: admin.credential.cert({
+    const privateKey = rawPrivateKey
+      .replace(/^["']|["']$/g, '')
+      .replace(/\\n/g, '\n');
+
+    initializeApp({
+      credential: cert({
         projectId,
         clientEmail,
-        privateKey: rawPrivateKey.replace(/\\n/g, '\n'),
+        privateKey,
       }),
     });
   }
-  return admin;
+
+  return {
+    adminAuth: getAuth(),
+    db: getFirestore(),
+  };
 }
 
 function configureWebPush() {
-  const publicKey = process.env.VAPID_PUBLIC_KEY || process.env.VITE_VAPID_PUBLIC_KEY;
-  const privateKey = process.env.VAPID_PRIVATE_KEY;
-  const subject = process.env.VAPID_SUBJECT || 'mailto:support@sketchstartup.app';
+  const publicKey = (
+    process.env.VAPID_PUBLIC_KEY ||
+    process.env.VITE_VAPID_PUBLIC_KEY ||
+    ''
+  ).trim();
+  const privateKey = (process.env.VAPID_PRIVATE_KEY || '').trim();
+  const subject = (process.env.VAPID_SUBJECT || 'mailto:support@sketchstartup.app').trim();
 
   if (!publicKey || !privateKey) {
     throw new Error('Missing VAPID keys on Netlify.');
@@ -62,11 +80,10 @@ export async function handler(event) {
       return jsonResponse(401, { error: 'Missing authentication token.' });
     }
 
-    const fbAdmin = getFirebaseAdmin();
+    const { adminAuth, db } = getFirebaseServices();
     configureWebPush();
 
-    // Verify caller identity via Firebase Auth
-    const decoded = await fbAdmin.auth().verifyIdToken(token);
+    const decoded = await adminAuth.verifyIdToken(token);
     const callerUid = decoded.uid;
 
     const body = JSON.parse(event.body || '{}');
@@ -87,7 +104,6 @@ export async function handler(event) {
       return jsonResponse(200, { sent: 0, skipped: true });
     }
 
-    const db = fbAdmin.firestore();
     let totalSent = 0;
     let totalCleaned = 0;
 
@@ -113,7 +129,7 @@ export async function handler(event) {
         badgeCount,
       });
 
-      const sendResults = await Promise.allSettled(
+      await Promise.allSettled(
         subsSnap.docs.map(async (subDoc) => {
           const data = subDoc.data();
           if (!data?.endpoint || !data?.keys?.p256dh || !data?.keys?.auth) {
@@ -134,7 +150,6 @@ export async function handler(event) {
             );
             totalSent += 1;
           } catch (err) {
-            // Remove expired or revoked push subscriptions automatically
             if (err?.statusCode === 404 || err?.statusCode === 410) {
               await subDoc.ref.delete().catch(() => {});
               totalCleaned += 1;
@@ -144,8 +159,6 @@ export async function handler(event) {
           }
         })
       );
-
-      void sendResults;
     }
 
     return jsonResponse(200, {
