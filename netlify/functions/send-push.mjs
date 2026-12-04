@@ -9,7 +9,7 @@ function jsonResponse(statusCode, body) {
   };
 }
 
-exports.handler = async (event) => {
+export const handler = async (event) => {
   if (event.httpMethod === 'OPTIONS') {
     return { statusCode: 204, body: '' };
   }
@@ -19,8 +19,13 @@ exports.handler = async (event) => {
   }
 
   try {
-    const admin = require('firebase-admin');
-    const webpush = require('web-push');
+    const [adminMod, webpushMod] = await Promise.all([
+      import('firebase-admin'),
+      import('web-push'),
+    ]);
+
+    const admin = adminMod.apps ? adminMod : adminMod.default;
+    const webpush = webpushMod.setVapidDetails ? webpushMod : webpushMod.default;
 
     // 1. Initialize Firebase Admin
     if (!admin.apps.length) {
