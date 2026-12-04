@@ -14,9 +14,8 @@ import { db } from '../config/firebase';
 import { createNotification, NOTIFICATION_TYPES } from './notificationService';
 
 const commentsCol = collection(db, 'comments');
-const reportsCol = collection(db, 'reports');
 
-export async function getArtworkComments(artworkId, maxItems = 60) {
+export async function getArtworkComments(artworkId, maxItems = 100) {
   if (!artworkId) return [];
   const q = query(
     commentsCol,
@@ -30,15 +29,19 @@ export async function getArtworkComments(artworkId, maxItems = 60) {
 }
 
 export async function addArtworkComment({
-  artworkId,
-  artworkTitle,
-  artworkArtistId,
+  artwork,
   user,
   userProfile,
   text,
+  parentId = null,
+  replyToAuthorId = null,
+  replyToAuthorName = '',
 }) {
   if (!user?.uid) {
-    throw new Error('You must be logged in to post a comment.');
+    throw new Error('Please log in to post a comment.');
+  }
+  if (!artwork?.id) {
+    throw new Error('Invalid artwork.');
   }
 
   const cleanText = (text || '').trim();
@@ -48,75 +51,78 @@ export async function addArtworkComment({
 
   const authorName = userProfile?.displayName || user.displayName || 'Artist';
   const authorPhotoURL = userProfile?.photoURL || user.photoURL || '';
+  const authorUsername = userProfile?.username || '';
+  const cleanReplyAuthorName = (replyToAuthorName || '').trim().slice(0, 60);
 
-  const docRef = await addDoc(commentsCol, {
-    artworkId,
-    artworkTitle: artworkTitle || 'Untitled Artwork',
+  const payload = {
+    artworkId: artwork.id,
+    artworkTitle: artwork.title || 'Artwork',
     authorId: user.uid,
     authorName,
     authorPhotoURL,
+    authorUsername,
     text: cleanText,
+    parentId: parentId || null,
+    replyToAuthorId: parentId ? replyToAuthorId || null : null,
+    replyToAuthorName: parentId ? cleanReplyAuthorName : '',
     status: 'visible',
     createdAt: serverTimestamp(),
-  });
+  };
 
-  // Notify artwork artist about new feedback (skip self-comments)
-  if (artworkArtistId && artworkArtistId !== user.uid) {
-    const snippet = cleanText.length > 90 ? `${cleanText.slice(0, 90)}...` : cleanText;
+  const docRef = await addDoc(commentsCol, payload);
+
+  const snippet = cleanText.length > 90 ? `${cleanText.slice(0, 90)}...` : cleanText;
+
+  if (parentId) {
+    // 1. Notify the comment author being replied to
+    if (replyToAuthorId && replyToAuthorId !== user.uid) {
+      createNotification({
+        recipientId: replyToAuthorId,
+        actorId: user.uid,
+        actorName: authorName,
+        type: NOTIFICATION_TYPES.COMMENT_REPLY,
+        title: `${authorName} replied to your comment`,
+        message: `"${snippet}" on "${artwork.title || 'Artwork'}"`,
+        link: `/artwork/${artwork.id}`,
+      }).catch(() => {});
+    }
+
+    // 2. Also notify artwork owner if they are neither the replier nor the replied-to user
+    if (
+      artwork.artistId &&
+      artwork.artistId !== user.uid &&
+      artwork.artistId !== replyToAuthorId
+    ) {
+      createNotification({
+        recipientId: artwork.artistId,
+        actorId: user.uid,
+        actorName: authorName,
+        type: NOTIFICATION_TYPES.COMMENT,
+        title: `New reply on "${artwork.title || 'your artwork'}"`,
+        message: `${authorName}: "${snippet}"`,
+        link: `/artwork/${artwork.id}`,
+      }).catch(() => {});
+    }
+  } else if (artwork.artistId && artwork.artistId !== user.uid) {
     createNotification({
-      recipientId: artworkArtistId,
+      recipientId: artwork.artistId,
       actorId: user.uid,
       actorName: authorName,
       type: NOTIFICATION_TYPES.COMMENT,
-      title: `New Comment on "${artworkTitle || 'Your Artwork'}"`,
+      title: `New comment on "${artwork.title || 'your artwork'}"`,
       message: `${authorName}: "${snippet}"`,
-      link: `/artwork/${artworkId}`,
+      link: `/artwork/${artwork.id}`,
     }).catch(() => {});
   }
 
   return {
     id: docRef.id,
-    artworkId,
-    artworkTitle: artworkTitle || 'Untitled Artwork',
-    authorId: user.uid,
-    authorName,
-    authorPhotoURL,
-    text: cleanText,
-    status: 'visible',
+    ...payload,
     createdAt: new Date(),
   };
 }
 
-export async function deleteComment(commentId) {
-  if (!commentId) throw new Error('Invalid comment ID.');
+export async function deleteArtworkComment(commentId) {
+  if (!commentId) return;
   await deleteDoc(doc(db, 'comments', commentId));
-}
-
-export async function reportComment({
-  reporterId,
-  artworkId,
-  artworkTitle,
-  commentId,
-  commentText,
-  commentAuthorName,
-  reason,
-}) {
-  const cleanReason = (reason || '').trim();
-  if (cleanReason.length < 3 || cleanReason.length > 400) {
-    throw new Error('Please describe the issue (3 to 400 characters).');
-  }
-
-  await addDoc(reportsCol, {
-    targetType: 'comment',
-    reporterId,
-    artworkId,
-    artworkTitle: artworkTitle || 'Artwork',
-    commentId,
-    commentText: (commentText || '').slice(0, 300),
-    commentAuthorName: commentAuthorName || 'User',
-    reason: cleanReason,
-    status: 'open',
-    createdAt: serverTimestamp(),
-    resolvedAt: null,
-  });
 }

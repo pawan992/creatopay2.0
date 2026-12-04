@@ -9,7 +9,9 @@ import {
   Crown,
   Heart,
   MessageSquare,
+  Reply,
   Trophy,
+  UserPlus,
   XCircle,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -36,6 +38,10 @@ function getTypeIcon(type) {
       return <Heart className="h-4 w-4 text-accent-violet" />;
     case NOTIFICATION_TYPES.COMMENT:
       return <MessageSquare className="h-4 w-4 text-sky-400" />;
+    case NOTIFICATION_TYPES.COMMENT_REPLY:
+      return <Reply className="h-4 w-4 text-accent-violet" />;
+    case NOTIFICATION_TYPES.FOLLOW:
+      return <UserPlus className="h-4 w-4 text-emerald-400" />;
     case NOTIFICATION_TYPES.ARTWORK_APPROVED:
       return <CheckCircle2 className="h-4 w-4 text-emerald-400" />;
     case NOTIFICATION_TYPES.ARTWORK_REJECTED:
@@ -102,10 +108,10 @@ export default function NotificationBell() {
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
-        className={`relative rounded-xl p-2 transition ${
+        className={`relative rounded-full p-2 transition ${
           open
-            ? 'bg-accent-violet/15 text-accent-violet'
-            : 'text-ink-secondary hover:bg-surface-elevated hover:text-ink-primary'
+            ? 'bg-accent-violet/20 text-accent-violet'
+            : 'text-ink-secondary hover:bg-white/5 hover:text-white'
         }`}
         aria-label="Notifications"
         title="Notifications"
@@ -119,9 +125,9 @@ export default function NotificationBell() {
       </button>
 
       {open && (
-        <div className="absolute right-0 mt-2 w-80 overflow-hidden rounded-2xl border border-surface-border bg-surface-elevated shadow-2xl sm:w-96">
-          <div className="flex items-center justify-between border-b border-surface-border px-4 py-3">
-            <span className="text-xs font-bold uppercase tracking-wider text-ink-primary">
+        <div className="glass-panel absolute right-0 mt-2 w-80 overflow-hidden border-white/15 shadow-2xl sm:w-96">
+          <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
+            <span className="text-xs font-bold uppercase tracking-wider text-white">
               Notifications {unreadCount > 0 && `(${unreadCount})`}
             </span>
             {unreadCount > 0 && (
@@ -136,13 +142,13 @@ export default function NotificationBell() {
             )}
           </div>
 
-          <div className="max-h-96 divide-y divide-surface-border overflow-y-auto">
+          <div className="max-h-96 divide-y divide-white/10 overflow-y-auto">
             {recentItems.length === 0 ? (
               <div className="px-4 py-10 text-center">
                 <Bell className="mx-auto mb-2 h-6 w-6 text-ink-muted" />
                 <p className="text-xs font-medium text-ink-secondary">No notifications yet</p>
                 <p className="mt-1 text-[11px] text-ink-muted">
-                  Votes, comments, certificates, commissions, and challenge updates appear here.
+                  Followers, replies, votes, certificates, and challenge updates appear here.
                 </p>
               </div>
             ) : (
@@ -151,16 +157,16 @@ export default function NotificationBell() {
                   key={item.id}
                   type="button"
                   onClick={() => handleOpenNotification(item)}
-                  className={`flex w-full items-start gap-3 px-4 py-3.5 text-left transition hover:bg-surface ${
-                    !item.read ? 'bg-accent-violet/5' : ''
+                  className={`flex w-full items-start gap-3 px-4 py-3.5 text-left transition hover:bg-white/5 ${
+                    !item.read ? 'bg-accent-violet/10' : ''
                   }`}
                 >
-                  <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-surface-border bg-canvas">
+                  <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-canvas">
                     {getTypeIcon(item.type)}
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
-                      <p className="truncate text-xs font-semibold text-ink-primary">
+                      <p className="truncate text-xs font-semibold text-white">
                         {item.title}
                       </p>
                       {!item.read && (
@@ -179,7 +185,7 @@ export default function NotificationBell() {
             )}
           </div>
 
-          <div className="border-t border-surface-border bg-surface px-4 py-2.5 text-center">
+          <div className="border-t border-white/10 bg-[#0D0B18]/80 px-4 py-2.5 text-center">
             <Link
               to="/notifications"
               onClick={() => setOpen(false)}

@@ -4,8 +4,10 @@ import {
   ArrowLeft,
   BadgeCheck,
   Calendar,
+  Coffee,
   Eye,
   Flag,
+  Frame,
   Grid,
   Hash,
   Layers,
@@ -34,10 +36,13 @@ import VoteButton from '../components/artwork/VoteButton';
 import SaveButton from '../components/artwork/SaveButton';
 import ShareCardModal from '../components/artwork/ShareCardModal';
 import ArtworkLightbox from '../components/artwork/ArtworkLightbox';
+import WallFramePreviewModal from '../components/artwork/WallFramePreviewModal';
+import ProcessVideoCard from '../components/artwork/ProcessVideoCard';
 import ColorPaletteBar from '../components/artwork/ColorPaletteBar';
 import WipComparisonSlider from '../components/artwork/WipComparisonSlider';
 import ArtworkComments from '../components/artwork/ArtworkComments';
 import ArtworkGrid from '../components/artwork/ArtworkGrid';
+import SupportArtistModal from '../components/artist/SupportArtistModal';
 import LoadingSpinner from '../components/common/LoadingSpinner';
 import ErrorMessage from '../components/common/ErrorMessage';
 
@@ -54,17 +59,18 @@ export default function ArtworkDetailsPage() {
   const navigate = useNavigate();
 
   const [artwork, setArtwork] = useState(null);
-  const [artistUsername, setArtistUsername] = useState('');
-  const [artistVerified, setArtistVerified] = useState(false);
+  const [artistProfile, setArtistProfile] = useState(null);
   const [moreFromArtist, setMoreFromArtist] = useState([]);
   const [similarArtworks, setSimilarArtworks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  // WIP viewer toggle: 'slider' | 'grid'
+  // Interactive viewer modals
   const [wipViewMode, setWipViewMode] = useState('slider');
   const [lightboxMedia, setLightboxMedia] = useState(null);
+  const [wallPreviewOpen, setWallPreviewOpen] = useState(false);
   const [shareCardOpen, setShareCardOpen] = useState(false);
+  const [supportModalOpen, setSupportModalOpen] = useState(false);
   const [showReportForm, setShowReportForm] = useState(false);
   const [reportReason, setReportReason] = useState('');
   const [reporting, setReporting] = useState(false);
@@ -84,11 +90,12 @@ export default function ArtworkDetailsPage() {
     let active = true;
     setLoading(true);
     setError('');
-    setArtistUsername('');
-    setArtistVerified(false);
+    setArtistProfile(null);
     setMoreFromArtist([]);
     setSimilarArtworks([]);
     setLightboxMedia(null);
+    setWallPreviewOpen(false);
+    setSupportModalOpen(false);
     setWipViewMode('slider');
 
     getArtworkById(artworkId)
@@ -107,8 +114,7 @@ export default function ArtworkDetailsPage() {
             getUserProfileById(data.artistId)
               .then((artistDoc) => {
                 if (active && artistDoc) {
-                  if (artistDoc.username) setArtistUsername(artistDoc.username);
-                  setArtistVerified(Boolean(artistDoc.verified));
+                  setArtistProfile(artistDoc);
                 }
               })
               .catch(() => {})
@@ -144,7 +150,6 @@ export default function ArtworkDetailsPage() {
     };
   }, [artworkId]);
 
-  // Safely record 1 view per browser session for approved public artworks
   useEffect(() => {
     if (artwork?.id && artwork.status === ARTWORK_STATUS.APPROVED) {
       recordArtworkView(artwork.id);
@@ -198,13 +203,19 @@ export default function ArtworkDetailsPage() {
 
   const isPublic = artwork.status === ARTWORK_STATUS.APPROVED;
   const isOwner = user?.uid === artwork.artistId;
+  const artistUsername = artistProfile?.username || '';
+  const artistVerified = Boolean(artistProfile?.verified);
+  const artistHasTipJar = Boolean(artistProfile?.upiId || artistProfile?.supportUrl);
   const artistPortfolioPath = artistUsername
     ? `/@${artistUsername}`
     : `/artist/${artwork.artistId}`;
   const wipImages = Array.isArray(artwork.wipImages) ? artwork.wipImages : [];
   const tags = Array.isArray(artwork.tags) ? artwork.tags : [];
   const detailImageSrc = getDetailUrl(artwork.imageUrl, 1400);
-  const artistAvatarSrc = getAvatarUrl(artwork.artistPhotoURL, 160);
+  const artistAvatarSrc = getAvatarUrl(
+    artistProfile?.photoURL || artwork.artistPhotoURL,
+    160
+  );
   const viewCount = artwork.viewCount ?? 0;
 
   if (!isPublic && !isOwner && !isAdmin) {
@@ -222,7 +233,7 @@ export default function ArtworkDetailsPage() {
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8">
       <Link
         to="/explore"
-        className="mb-6 inline-flex items-center gap-2 text-sm font-medium text-ink-secondary hover:text-ink-primary"
+        className="mb-6 inline-flex items-center gap-2 text-sm font-medium text-ink-secondary hover:text-white"
       >
         <ArrowLeft className="h-4 w-4" />
         Back to Explore Art
@@ -236,54 +247,76 @@ export default function ArtworkDetailsPage() {
       )}
 
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-        {/* Left Column: Main Artwork Viewer + Interactive WIP Comparison */}
+        {/* Left Column: Main Artwork Viewer + Process Reel + Interactive WIP Comparison */}
         <div className="space-y-6 lg:col-span-7">
-          <div className="group relative overflow-hidden rounded-2xl border border-surface-border bg-surface">
+          <div className="group relative overflow-hidden rounded-2xl border border-white/10 bg-surface shadow-glass">
             <img
               src={detailImageSrc}
               alt={artwork.title}
               decoding="async"
               onClick={() =>
                 setLightboxMedia({
-                  imageUrl: artwork.imageUrl, // Original HD for Lightbox Zoom
+                  imageUrl: artwork.imageUrl,
                   title: artwork.title,
                 })
               }
               className="max-h-[75vh] w-full cursor-zoom-in bg-canvas object-contain"
             />
-            <button
-              type="button"
-              onClick={() =>
-                setLightboxMedia({
-                  imageUrl: artwork.imageUrl,
-                  title: artwork.title,
-                })
-              }
-              className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-canvas/85 px-3 py-2 text-xs font-semibold text-ink-primary backdrop-blur-md transition hover:border-accent-violet hover:text-accent-violet"
-              aria-label="Inspect full-screen HD zoom"
-            >
-              <Maximize2 className="h-3.5 w-3.5" />
-              Zoom HD
-            </button>
+
+            {/* Floating Quick Viewer Controls */}
+            <div className="absolute bottom-3 right-3 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setWallPreviewOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-full border border-accent-gold/45 bg-[#0A0814]/85 px-3.5 py-2 text-xs font-semibold text-accent-gold backdrop-blur-md transition hover:border-accent-gold hover:bg-accent-gold/20"
+                aria-label="Preview framed on wall"
+              >
+                <Frame className="h-3.5 w-3.5" />
+                View on Wall
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setLightboxMedia({
+                    imageUrl: artwork.imageUrl,
+                    title: artwork.title,
+                  })
+                }
+                className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-[#0A0814]/85 px-3.5 py-2 text-xs font-semibold text-white backdrop-blur-md transition hover:border-accent-violet hover:text-accent-violet"
+                aria-label="Inspect full-screen HD zoom"
+              >
+                <Maximize2 className="h-3.5 w-3.5" />
+                Zoom HD
+              </button>
+            </div>
           </div>
+
+          {/* Lazy Process Reel / Timelapse Player */}
+          {artwork.processVideoUrl && (
+            <ProcessVideoCard
+              videoUrl={artwork.processVideoUrl}
+              artworkTitle={artwork.title}
+            />
+          )}
 
           {/* Work-in-Progress (WIP) Interactive Split Slider & Stage Grid */}
           {wipImages.length > 0 && (
-            <div className="card-surface p-5">
+            <div className="glass-panel border-white/10 p-5">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                <h2 className="flex items-center gap-2 text-sm font-bold text-ink-primary">
+                <h2 className="flex items-center gap-2 text-sm font-bold text-white">
                   <Layers className="h-4 w-4 text-accent-gold" />
                   Process &amp; WIP Reveal ({wipImages.length})
                 </h2>
 
-                <div className="flex items-center gap-1.5 rounded-xl border border-surface-border bg-canvas p-1">
+                <div className="flex items-center gap-1.5 rounded-full border border-white/10 bg-canvas p-1">
                   <button
                     type="button"
                     onClick={() => setWipViewMode('slider')}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition ${
                       wipViewMode === 'slider'
                         ? 'bg-accent-violet text-white'
-                        : 'text-ink-secondary hover:text-ink-primary'
+                        : 'text-ink-secondary hover:text-white'
                     }`}
                   >
                     <SlidersHorizontal className="h-3.5 w-3.5" />
@@ -292,10 +325,10 @@ export default function ArtworkDetailsPage() {
                   <button
                     type="button"
                     onClick={() => setWipViewMode('grid')}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition ${
                       wipViewMode === 'grid'
                         ? 'bg-accent-violet text-white'
-                        : 'text-ink-secondary hover:text-ink-primary'
+                        : 'text-ink-secondary hover:text-white'
                     }`}
                   >
                     <Grid className="h-3.5 w-3.5" />
@@ -322,7 +355,7 @@ export default function ArtworkDetailsPage() {
                           title: `${artwork.title} — Process Stage ${idx + 1}`,
                         })
                       }
-                      className="group relative overflow-hidden rounded-xl border border-surface-border bg-canvas text-left transition hover:border-accent-gold/60"
+                      className="group relative overflow-hidden rounded-xl border border-white/10 bg-canvas text-left transition hover:border-accent-gold/60"
                     >
                       <img
                         src={getThumbnailUrl(wipUrl, 600)}
@@ -330,7 +363,7 @@ export default function ArtworkDetailsPage() {
                         loading="lazy"
                         className="h-44 w-full object-cover transition-transform duration-300 group-hover:scale-105"
                       />
-                      <span className="absolute left-2.5 top-2.5 rounded-lg bg-canvas/85 px-2.5 py-1 text-[11px] font-semibold text-accent-gold backdrop-blur-sm">
+                      <span className="absolute left-2.5 top-2.5 rounded-full bg-canvas/85 px-2.5 py-1 text-[11px] font-semibold text-accent-gold backdrop-blur-sm">
                         Stage {idx + 1}
                       </span>
                     </button>
@@ -341,11 +374,11 @@ export default function ArtworkDetailsPage() {
           )}
         </div>
 
-        {/* Right Column: Metadata, Auto Color Palette & Actions */}
+        {/* Right Column: Metadata, Auto Color Palette & Artist Card */}
         <div className="space-y-6 lg:col-span-5">
-          <div className="card-surface p-6">
+          <div className="glass-panel border-white/10 p-6">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-lg border border-surface-border bg-surface-elevated px-3 py-1 text-xs font-medium text-ink-primary">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs font-medium text-white">
                 <Tag className="h-3.5 w-3.5 text-accent-violet" />
                 {artwork.category}
               </span>
@@ -353,7 +386,7 @@ export default function ArtworkDetailsPage() {
               {artwork.challengeId && (
                 <Link
                   to={`/challenges/${artwork.challengeId}`}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-accent-gold/40 bg-accent-gold/10 px-3 py-1 text-xs font-semibold text-accent-gold hover:bg-accent-gold/20"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-accent-gold/40 bg-accent-gold/10 px-3 py-1 text-xs font-semibold text-accent-gold hover:bg-accent-gold/20"
                 >
                   <Trophy className="h-3.5 w-3.5" />
                   {artwork.challengeTitle || 'Challenge Entry'}
@@ -361,7 +394,7 @@ export default function ArtworkDetailsPage() {
               )}
             </div>
 
-            <h1 className="mt-4 text-2xl font-extrabold text-ink-primary sm:text-3xl">
+            <h1 className="mt-4 font-display text-2xl font-extrabold text-white sm:text-3xl">
               {artwork.title}
             </h1>
 
@@ -381,10 +414,10 @@ export default function ArtworkDetailsPage() {
             </div>
 
             {artwork.toolsUsed && (
-              <div className="mt-4 flex items-start gap-2 rounded-xl border border-surface-border bg-canvas/60 px-3.5 py-2.5 text-xs">
+              <div className="mt-4 flex items-start gap-2 rounded-xl border border-white/10 bg-canvas/60 px-3.5 py-2.5 text-xs">
                 <PenTool className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent-violet" />
                 <div>
-                  <span className="font-semibold text-ink-primary">Tools / Medium: </span>
+                  <span className="font-semibold text-white">Tools / Medium: </span>
                   <span className="text-ink-secondary">{artwork.toolsUsed}</span>
                 </div>
               </div>
@@ -401,7 +434,7 @@ export default function ArtworkDetailsPage() {
                   <Link
                     key={tag}
                     to={`/explore?tag=${encodeURIComponent(tag)}`}
-                    className="inline-flex items-center gap-1 rounded-lg border border-accent-violet/30 bg-accent-violet/10 px-2.5 py-1 text-xs font-semibold text-accent-violet transition hover:border-accent-gold/50 hover:bg-accent-gold/10 hover:text-accent-gold"
+                    className="inline-flex items-center gap-1 rounded-full border border-accent-violet/35 bg-accent-violet/10 px-3 py-1 text-xs font-semibold text-purple-200 transition hover:border-accent-gold/50 hover:bg-accent-gold/10 hover:text-accent-gold"
                   >
                     <Hash className="h-3 w-3" />
                     {tag}
@@ -410,22 +443,30 @@ export default function ArtworkDetailsPage() {
               </div>
             )}
 
-            {/* Vote + Save + Story Card + Report Actions */}
-            <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-surface-border pt-6">
-              <div className="flex flex-wrap items-center gap-2.5">
+            {/* Vote + Save + Wall Preview + Story Card + Report Actions */}
+            <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-6">
+              <div className="flex flex-wrap items-center gap-2">
                 <VoteButton
                   artworkId={artwork.id}
                   initialVoteCount={artwork.voteCount ?? 0}
                   disabled={!isPublic}
                 />
                 <SaveButton artwork={artwork} disabled={!isPublic} />
+                <button
+                  type="button"
+                  onClick={() => setWallPreviewOpen(true)}
+                  className="btn-secondary px-3.5 py-2 text-xs"
+                >
+                  <Frame className="h-3.5 w-3.5 text-accent-gold" />
+                  Wall Preview
+                </button>
                 {isPublic && (
                   <button
                     type="button"
                     onClick={() => setShareCardOpen(true)}
-                    className="inline-flex items-center gap-2 rounded-xl border border-surface-border bg-surface-elevated px-3.5 py-2.5 text-sm font-semibold text-ink-primary transition hover:border-accent-violet hover:text-accent-violet"
+                    className="btn-secondary px-3.5 py-2 text-xs"
                   >
-                    <Share2 className="h-4 w-4" />
+                    <Share2 className="h-3.5 w-3.5 text-accent-violet" />
                     Story Card
                   </button>
                 )}
@@ -455,11 +496,11 @@ export default function ArtworkDetailsPage() {
             {showReportForm && (
               <form
                 onSubmit={handleReportSubmit}
-                className="mt-5 space-y-3 border-t border-surface-border pt-4"
+                className="mt-5 space-y-3 border-t border-white/10 pt-4"
               >
                 <label
                   htmlFor="report-reason"
-                  className="block text-xs font-semibold text-ink-primary"
+                  className="block text-xs font-semibold text-white"
                 >
                   Reason for reporting artwork
                 </label>
@@ -484,7 +525,7 @@ export default function ArtworkDetailsPage() {
                   <button
                     type="submit"
                     disabled={reporting}
-                    className="rounded-xl bg-rose-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+                    className="rounded-full bg-rose-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
                   >
                     {reporting ? 'Submitting...' : 'Submit Report'}
                   </button>
@@ -496,10 +537,10 @@ export default function ArtworkDetailsPage() {
           {/* Dribbble-style Auto Color Palette Swatches */}
           <ColorPaletteBar imageUrl={artwork.imageUrl} />
 
-          {/* Artist Info Card */}
-          <div className="card-surface flex items-center justify-between gap-4 p-5">
+          {/* Artist Info Card + Direct UPI Support Button */}
+          <div className="glass-panel flex flex-wrap items-center justify-between gap-4 border-white/10 p-5">
             <div className="flex items-center gap-3.5">
-              <div className="h-12 w-12 overflow-hidden rounded-full border border-surface-border bg-surface-elevated">
+              <div className="h-12 w-12 overflow-hidden rounded-full border border-accent-violet/50 bg-surface-elevated">
                 {artistAvatarSrc ? (
                   <img
                     src={artistAvatarSrc}
@@ -514,8 +555,8 @@ export default function ArtworkDetailsPage() {
               </div>
               <div>
                 <p className="text-xs text-ink-muted">Created by</p>
-                <p className="inline-flex items-center gap-1.5 text-sm font-bold text-ink-primary">
-                  {artwork.artistName || 'Artist'}
+                <p className="inline-flex items-center gap-1.5 text-sm font-bold text-white">
+                  {artistProfile?.displayName || artwork.artistName || 'Artist'}
                   {artistVerified && (
                     <BadgeCheck className="h-4 w-4 text-accent-gold" title="Verified Artist" />
                   )}
@@ -526,9 +567,22 @@ export default function ArtworkDetailsPage() {
               </div>
             </div>
 
-            <Link to={artistPortfolioPath} className="btn-secondary py-2 text-xs">
-              View Portfolio
-            </Link>
+            <div className="flex flex-wrap items-center gap-2">
+              {artistHasTipJar && (
+                <button
+                  type="button"
+                  onClick={() => setSupportModalOpen(true)}
+                  className="btn-gold py-2 text-xs"
+                  title="Support this artist directly via UPI"
+                >
+                  <Coffee className="h-3.5 w-3.5" />
+                  Tip Artist
+                </button>
+              )}
+              <Link to={artistPortfolioPath} className="btn-secondary py-2 text-xs">
+                Portfolio
+              </Link>
+            </div>
           </div>
         </div>
       </div>
@@ -544,7 +598,7 @@ export default function ArtworkDetailsPage() {
               <p className="text-xs font-semibold uppercase tracking-widest text-accent-violet">
                 Artist Portfolio
               </p>
-              <h2 className="mt-1 text-2xl font-bold text-ink-primary">
+              <h2 className="mt-1 font-display text-2xl font-bold text-white">
                 More from {artwork.artistName || 'This Artist'}
               </h2>
             </div>
@@ -567,7 +621,7 @@ export default function ArtworkDetailsPage() {
               <p className="text-xs font-semibold uppercase tracking-widest text-accent-gold">
                 Keep Exploring
               </p>
-              <h2 className="mt-1 text-2xl font-bold text-ink-primary">
+              <h2 className="mt-1 font-display text-2xl font-bold text-white">
                 Similar in {artwork.category}
               </h2>
             </div>
@@ -589,6 +643,20 @@ export default function ArtworkDetailsPage() {
         title={lightboxMedia?.title}
         artistName={artwork.artistName}
         onClose={() => setLightboxMedia(null)}
+      />
+
+      {/* View Framed on Wall Preview Modal */}
+      <WallFramePreviewModal
+        isOpen={wallPreviewOpen}
+        artwork={artwork}
+        onClose={() => setWallPreviewOpen(false)}
+      />
+
+      {/* Direct Artist UPI Support Modal */}
+      <SupportArtistModal
+        isOpen={supportModalOpen}
+        artist={artistProfile}
+        onClose={() => setSupportModalOpen(false)}
       />
 
       {/* Instagram Story Card Modal */}

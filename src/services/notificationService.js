@@ -20,6 +20,8 @@ const notificationsCol = collection(db, 'notifications');
 export const NOTIFICATION_TYPES = {
   VOTE: 'vote',
   COMMENT: 'comment',
+  COMMENT_REPLY: 'comment_reply',
+  FOLLOW: 'follow',
   ARTWORK_APPROVED: 'artwork_approved',
   ARTWORK_REJECTED: 'artwork_rejected',
   CHALLENGE_UPDATE: 'challenge_update',
@@ -27,6 +29,14 @@ export const NOTIFICATION_TYPES = {
   ARTIST_SPOTLIGHT: 'artist_spotlight',
   CERTIFICATE_ISSUED: 'certificate_issued',
 };
+
+const SELF_SKIP_TYPES = new Set([
+  NOTIFICATION_TYPES.VOTE,
+  NOTIFICATION_TYPES.COMMENT,
+  NOTIFICATION_TYPES.COMMENT_REPLY,
+  NOTIFICATION_TYPES.FOLLOW,
+  NOTIFICATION_TYPES.COMMISSION_INQUIRY,
+]);
 
 export async function createNotification({
   recipientId,
@@ -40,12 +50,7 @@ export async function createNotification({
   if (!recipientId || !type || !title || !message) return null;
 
   const resolvedActorId = actorId || auth.currentUser?.uid || 'system';
-  if (
-    (type === NOTIFICATION_TYPES.VOTE ||
-      type === NOTIFICATION_TYPES.COMMENT ||
-      type === NOTIFICATION_TYPES.COMMISSION_INQUIRY) &&
-    recipientId === resolvedActorId
-  ) {
+  if (SELF_SKIP_TYPES.has(type) && recipientId === resolvedActorId) {
     return null;
   }
 

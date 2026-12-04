@@ -26,7 +26,7 @@ service cloud.firestore {
       return cat in ['Sketches', 'Paintings', 'Digital Art', 'Traditional Art', 'Others'];
     }
 
-    // 1. ADMINS COLLECTION (Manage strictly via Firebase Console only)
+    // 1. ADMINS COLLECTION
     match /admins/{uid} {
       allow get: if isOwner(uid) || isAdmin();
       allow list, create, update, delete: if false;
@@ -60,6 +60,9 @@ service cloud.firestore {
             'commissionsOpen',
             'commissionRate',
             'commissionNote',
+            'upiId',
+            'supportUrl',
+            'supportNote',
             'photoURL'
           ])
           && request.resource.data.displayName is string
@@ -82,13 +85,62 @@ service cloud.firestore {
               || (request.resource.data.commissionRate is string && request.resource.data.commissionRate.size() <= 60))
           && (!('commissionNote' in request.resource.data)
               || (request.resource.data.commissionNote is string && request.resource.data.commissionNote.size() <= 300))
+          && (!('upiId' in request.resource.data)
+              || (request.resource.data.upiId is string && request.resource.data.upiId.size() <= 80))
+          && (!('supportUrl' in request.resource.data)
+              || (request.resource.data.supportUrl is string && request.resource.data.supportUrl.size() <= 200))
+          && (!('supportNote' in request.resource.data)
+              || (request.resource.data.supportNote is string && request.resource.data.supportNote.size() <= 180))
           && request.resource.data.photoURL is string
+        )
+        || (
+          isNotDisabled()
+          && request.auth.uid != uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['followerCount'])
+          && request.resource.data.followerCount is int
+          && (
+            (
+              (
+                (!('followerCount' in resource.data) && request.resource.data.followerCount == 1)
+                || ('followerCount' in resource.data && request.resource.data.followerCount == resource.data.followerCount + 1)
+              )
+              && !exists(/databases/$(database)/documents/follows/$(request.auth.uid + '_' + uid))
+              && existsAfter(/databases/$(database)/documents/follows/$(request.auth.uid + '_' + uid))
+            )
+            || (
+              (
+                (!('followerCount' in resource.data) && request.resource.data.followerCount == 0)
+                || ('followerCount' in resource.data && resource.data.followerCount > 0 && request.resource.data.followerCount == resource.data.followerCount - 1)
+                || ('followerCount' in resource.data && resource.data.followerCount == 0 && request.resource.data.followerCount == 0)
+              )
+              && exists(/databases/$(database)/documents/follows/$(request.auth.uid + '_' + uid))
+              && !existsAfter(/databases/$(database)/documents/follows/$(request.auth.uid + '_' + uid))
+            )
+          )
+        )
+        || (
+          isOwner(uid)
+          && isNotDisabled()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['followingCount'])
+          && request.resource.data.followingCount is int
+          && request.resource.data.followingCount >= 0
+          && (
+            (!('followingCount' in resource.data) && request.resource.data.followingCount <= 1)
+            || (
+              'followingCount' in resource.data
+              && (
+                request.resource.data.followingCount == resource.data.followingCount + 1
+                || (resource.data.followingCount > 0 && request.resource.data.followingCount == resource.data.followingCount - 1)
+                || (resource.data.followingCount == 0 && request.resource.data.followingCount == 0)
+              )
+            )
+          )
         );
 
       allow delete: if false;
     }
 
-    // 3. V3 USERNAMES REGISTRY
+    // 3. USERNAMES REGISTRY
     match /usernames/{handle} {
       allow read: if true;
 
@@ -103,7 +155,7 @@ service cloud.firestore {
         && (resource.data.uid == request.auth.uid || isAdmin());
     }
 
-    // 4. ARTWORKS COLLECTION (Includes V4 safe +1 viewCount increment)
+    // 4. ARTWORKS COLLECTION
     match /artworks/{artworkId} {
       allow read: if resource.data.status == 'approved'
         || isAdmin()
@@ -124,6 +176,11 @@ service cloud.firestore {
         && request.resource.data.imageUrl.matches('^https://.*')
         && (!('toolsUsed' in request.resource.data)
             || (request.resource.data.toolsUsed is string && request.resource.data.toolsUsed.size() <= 120))
+        && (!('processVideoUrl' in request.resource.data)
+            || (request.resource.data.processVideoUrl is string
+                && request.resource.data.processVideoUrl.size() <= 240
+                && (request.resource.data.processVideoUrl == ''
+                    || request.resource.data.processVideoUrl.matches('^https://.*'))))
         && (!('tags' in request.resource.data)
             || (request.resource.data.tags is list && request.resource.data.tags.size() <= 5))
         && (!('wipImages' in request.resource.data)
@@ -141,7 +198,6 @@ service cloud.firestore {
 
       allow update: if isAdmin()
         || (
-          // Atomic vote increment/decrement
           isNotDisabled()
           && resource.data.status == 'approved'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['voteCount', 'updatedAt'])
@@ -160,7 +216,6 @@ service cloud.firestore {
           )
         )
         || (
-          // Safe +1 view counter for approved public artworks
           resource.data.status == 'approved'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewCount'])
           && request.resource.data.viewCount is int
@@ -221,7 +276,7 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
-    // 8. V2 ARTIST PORTFOLIO COLLECTIONS
+    // 8. ARTIST PORTFOLIO COLLECTIONS
     match /collections/{collectionId} {
       allow read: if true;
 
@@ -251,7 +306,7 @@ service cloud.firestore {
       allow delete: if isOwner(resource.data.artistId) || isAdmin();
     }
 
-    // 9. V2 SAVED ARTWORKS
+    // 9. SAVED ARTWORKS
     match /savedArtworks/{saveId} {
       allow read: if isSignedIn()
         && (resource == null
@@ -268,7 +323,7 @@ service cloud.firestore {
       allow delete: if isSignedIn() && resource.data.userId == request.auth.uid;
     }
 
-    // 10. V2 ARTWORK COMMENTS
+    // 10. ARTWORK COMMENTS & THREADED REPLIES
     match /comments/{commentId} {
       allow read: if resource.data.status == 'visible' || isAdmin();
 
@@ -280,14 +335,20 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/artworks/$(request.resource.data.artworkId)).data.status == 'approved'
         && request.resource.data.text is string
         && request.resource.data.text.size() >= 2
-        && request.resource.data.text.size() <= 500;
+        && request.resource.data.text.size() <= 500
+        && (!('parentId' in request.resource.data)
+            || request.resource.data.parentId == null
+            || request.resource.data.parentId is string)
+        && (!('replyToAuthorName' in request.resource.data)
+            || (request.resource.data.replyToAuthorName is string
+                && request.resource.data.replyToAuthorName.size() <= 60));
 
       allow update: if false;
 
       allow delete: if isOwner(resource.data.authorId) || isAdmin();
     }
 
-    // 11. V2/V3/V4 NOTIFICATIONS
+    // 11. NOTIFICATIONS
     match /notifications/{notificationId} {
       allow read: if isSignedIn()
         && (resource.data.recipientId == request.auth.uid || isAdmin());
@@ -298,7 +359,13 @@ service cloud.firestore {
           && request.resource.data.actorId == request.auth.uid
           && request.resource.data.recipientId is string
           && request.resource.data.recipientId != request.auth.uid
-          && request.resource.data.type in ['vote', 'comment', 'commission_inquiry']
+          && request.resource.data.type in [
+            'vote',
+            'comment',
+            'comment_reply',
+            'follow',
+            'commission_inquiry'
+          ]
           && request.resource.data.read == false
           && request.resource.data.title is string
           && request.resource.data.title.size() <= 120
@@ -315,7 +382,7 @@ service cloud.firestore {
         && (resource.data.recipientId == request.auth.uid || isAdmin());
     }
 
-    // 12. V3 COMMISSION INQUIRIES
+    // 12. COMMISSION INQUIRIES
     match /commissionInquiries/{inquiryId} {
       allow read: if isSignedIn()
         && (resource.data.artistId == request.auth.uid
@@ -351,16 +418,38 @@ service cloud.firestore {
         && (resource.data.artistId == request.auth.uid || isAdmin());
     }
 
-    // 13. V3 SITE CONFIG (Artist of the Week Spotlight)
+    // 13. SITE CONFIG
     match /siteConfig/{configId} {
       allow read: if true;
       allow create, update, delete: if isAdmin();
     }
 
-    // 14. V4 OFFICIAL VERIFIABLE CERTIFICATES (Publicly verifiable, Admin-only issuance)
+    // 14. OFFICIAL VERIFIABLE CERTIFICATES
     match /certificates/{certId} {
       allow read: if true;
       allow create, update, delete: if isAdmin();
+    }
+
+    // 15. ARTIST FOLLOWS
+    match /follows/{followId} {
+      allow read: if true;
+
+      allow create: if isNotDisabled()
+        && request.resource.data.followerId == request.auth.uid
+        && request.resource.data.followingId is string
+        && request.resource.data.followingId != request.auth.uid
+        && followId == request.auth.uid + '_' + request.resource.data.followingId
+        && request.resource.data.followId == followId
+        && exists(/databases/$(database)/documents/users/$(request.resource.data.followingId));
+
+      allow update: if false;
+
+      allow delete: if isAdmin()
+        || (
+          isNotDisabled()
+          && resource.data.followerId == request.auth.uid
+          && followId == request.auth.uid + '_' + resource.data.followingId
+        );
     }
   }
 }

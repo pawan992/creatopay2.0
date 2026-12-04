@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   CheckCircle2,
+  Clapperboard,
   Hash,
   ImagePlus,
   Layers,
@@ -24,6 +25,7 @@ import {
   validateImageFile,
 } from '../services/artworkService';
 import { getActiveChallenges, isChallengeAcceptingEntries } from '../services/challengeService';
+import { parseProcessVideoUrl } from '../utils/processVideo';
 import usePageMeta from '../hooks/usePageMeta';
 import ImageUploader from '../components/artwork/ImageUploader';
 import CosmicCanvas3D from '../components/visuals/CosmicCanvas3D';
@@ -32,7 +34,7 @@ export default function SubmitArtworkPage() {
   usePageMeta({
     title: 'Submit Artwork',
     description:
-      'Upload your original artwork, tools used, tags, and WIP process proof to SketchStartup.',
+      'Upload your original artwork, tools used, tags, process reel link, and WIP proof to SketchStartup.',
     noIndex: true,
   });
 
@@ -58,6 +60,7 @@ export default function SubmitArtworkPage() {
   const [category, setCategory] = useState(initialCategory);
   const [toolsUsed, setToolsUsed] = useState('');
   const [tagsInput, setTagsInput] = useState(() => (incomingPrompt ? 'daily-prompt' : ''));
+  const [processVideoUrl, setProcessVideoUrl] = useState('');
   const [selectedChallengeId, setSelectedChallengeId] = useState(preselectedChallengeId);
   const [file, setFile] = useState(null);
 
@@ -75,6 +78,10 @@ export default function SubmitArtworkPage() {
   const [submittedArtworkId, setSubmittedArtworkId] = useState('');
 
   const parsedTags = useMemo(() => parseArtworkTags(tagsInput), [tagsInput]);
+  const videoPreviewInfo = useMemo(
+    () => parseProcessVideoUrl(processVideoUrl),
+    [processVideoUrl]
+  );
 
   useEffect(() => {
     let active = true;
@@ -161,6 +168,9 @@ export default function SubmitArtworkPage() {
     if (toolsUsed.trim().length > 120) {
       nextErrors.toolsUsed = 'Tools / medium must be 120 characters or fewer.';
     }
+    if (processVideoUrl.trim() && !videoPreviewInfo.valid) {
+      nextErrors.processVideoUrl = videoPreviewInfo.error;
+    }
     if (!file) {
       nextErrors.file = 'Please upload your finished artwork image.';
     }
@@ -196,6 +206,7 @@ export default function SubmitArtworkPage() {
         category,
         toolsUsed,
         tagsInput,
+        processVideoUrl,
         file,
         wipFiles: wipItems.map((item) => item.file),
         challenge: chosenChallenge,
@@ -224,6 +235,7 @@ export default function SubmitArtworkPage() {
     setCategory(SUBMISSION_CATEGORIES[0]);
     setToolsUsed('');
     setTagsInput('');
+    setProcessVideoUrl('');
     setSelectedChallengeId('');
     setFile(null);
     setWipItems([]);
@@ -282,7 +294,8 @@ export default function SubmitArtworkPage() {
             Submit Your <span className="text-gradient-brand">Artwork</span>
           </h1>
           <p className="mt-1.5 text-sm text-ink-secondary">
-            Showcase your creativity to the world with optional WIP process proof and discovery tags.
+            Showcase your creativity with optional WIP process proof, timelapse reels, and discovery
+            tags.
           </p>
         </div>
       </div>
@@ -458,6 +471,46 @@ export default function SubmitArtworkPage() {
               </div>
             </div>
 
+            {/* Process Reel / Timelapse Link */}
+            <div>
+              <label
+                htmlFor="art-process-video"
+                className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-ink-primary"
+              >
+                <Clapperboard className="h-3.5 w-3.5 text-accent-violet" />
+                Process Reel / Timelapse Link (Optional)
+              </label>
+              <input
+                id="art-process-video"
+                type="url"
+                maxLength={240}
+                disabled={submitting}
+                value={processVideoUrl}
+                onChange={(e) => {
+                  setProcessVideoUrl(e.target.value);
+                  if (errors.processVideoUrl) {
+                    setErrors((prev) => ({ ...prev, processVideoUrl: '' }));
+                  }
+                }}
+                placeholder="https://instagram.com/reel/... or https://youtube.com/shorts/..."
+                className="input-field"
+              />
+              {errors.processVideoUrl ? (
+                <p className="mt-1.5 text-xs text-rose-400">{errors.processVideoUrl}</p>
+              ) : processVideoUrl.trim() && videoPreviewInfo.valid ? (
+                <p className="mt-1.5 inline-flex items-center gap-1.5 text-xs font-medium text-emerald-400">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  Detected: {videoPreviewInfo.label}{' '}
+                  {videoPreviewInfo.embedUrl ? '(inline player enabled)' : '(external link)'}
+                </p>
+              ) : (
+                <p className="mt-1.5 text-[11px] text-ink-muted">
+                  Attach your Instagram Reel, YouTube Short, or timelapse video so viewers can watch
+                  your making process and follow your channel.
+                </p>
+              )}
+            </div>
+
             <div>
               <div className="mb-1.5 flex items-center justify-between">
                 <label htmlFor="art-description" className="text-xs font-semibold text-ink-primary">
@@ -589,7 +642,7 @@ export default function SubmitArtworkPage() {
           </form>
         </div>
 
-        {/* Right Studio Sidebar: Automatic Perks & Authenticity Guidelines */}
+        {/* Right Studio Sidebar */}
         <aside className="space-y-5 lg:col-span-4">
           <div className="glass-panel border-accent-violet/35 p-6">
             <h2 className="font-display text-base font-bold text-white">
@@ -610,8 +663,8 @@ export default function SubmitArtworkPage() {
                   <SlidersHorizontal className="h-4 w-4" />
                 </span>
                 <span>
-                  <strong className="text-white">WIP Split Reveal:</strong> Attach 1–2 progress
-                  shots to activate the draggable before/after slider.
+                  <strong className="text-white">WIP Split Reveal &amp; Reels:</strong> Attach WIP
+                  shots or a process reel to show your craft step-by-step.
                 </span>
               </li>
               <li className="flex items-start gap-3">

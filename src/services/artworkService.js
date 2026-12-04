@@ -14,10 +14,17 @@ import {
 import { db } from '../config/firebase';
 import { ARTWORK_STATUS, SUBMISSION_CATEGORIES } from '../constants/appConfig';
 import { uploadToCloudinary, validateImageFile } from './cloudinaryService';
+import { parseProcessVideoUrl } from '../utils/processVideo';
 
 const artworksCol = collection(db, 'artworks');
 
 export { validateImageFile };
+
+function toMillis(timestamp) {
+  if (!timestamp) return 0;
+  if (typeof timestamp.toMillis === 'function') return timestamp.toMillis();
+  return new Date(timestamp).getTime() || 0;
+}
 
 export function parseArtworkTags(rawInput) {
   if (!rawInput) return [];
@@ -92,6 +99,82 @@ export async function getExploreArtworks({
   };
 }
 
+export async function getFollowingFeedArtworks({
+  followingIds = [],
+  category = 'All',
+  tag = '',
+  sortBy = 'newest',
+  maxItems = 36,
+} = {}) {
+  const uniqueIds = Array.from(new Set(followingIds.filter(Boolean)));
+  if (uniqueIds.length === 0) return [];
+
+  const chunks = [];
+  for (let i = 0; i < uniqueIds.length; i += 10) {
+    chunks.push(uniqueIds.slice(i, i + 10));
+  }
+
+  const chunkSnapshots = await Promise.all(
+    chunks.map((chunk) =>
+      getDocs(
+        query(
+          artworksCol,
+          where('artistId', '==', chunk[0]),
+          where('status', '==', ARTWORK_STATUS.APPROVED),
+          orderBy('createdAt', 'desc'),
+          limit(maxItems)
+        )
+      )
+    )
+  ).catch(() => []);
+
+  // Use 'in' query across each 10-artist chunk
+  const inSnapshots = await Promise.all(
+    chunks.map((chunk) =>
+      getDocs(
+        query(
+          artworksCol,
+          where('artistId', 'in', chunk),
+          where('status', '==', ARTWORK_STATUS.APPROVED),
+          orderBy('createdAt', 'desc'),
+          limit(maxItems)
+        )
+      )
+    )
+  );
+
+  const mergedMap = new Map();
+  (inSnapshots.length > 0 ? inSnapshots : chunkSnapshots).forEach((snap) => {
+    snap.docs.forEach((d) => {
+      if (!mergedMap.has(d.id)) {
+        mergedMap.set(d.id, { id: d.id, ...d.data() });
+      }
+    });
+  });
+
+  let list = Array.from(mergedMap.values());
+  const cleanTag = parseArtworkTags(tag)[0] || '';
+
+  if (cleanTag) {
+    list = list.filter((item) => Array.isArray(item.tags) && item.tags.includes(cleanTag));
+  }
+  if (category && category !== 'All') {
+    list = list.filter((item) => item.category === category);
+  }
+
+  if (sortBy === 'most_voted') {
+    list.sort((a, b) => {
+      const voteDiff = (b.voteCount || 0) - (a.voteCount || 0);
+      if (voteDiff !== 0) return voteDiff;
+      return toMillis(b.createdAt) - toMillis(a.createdAt);
+    });
+  } else {
+    list.sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+  }
+
+  return list.slice(0, maxItems);
+}
+
 export async function getArtworkById(artworkId) {
   const docRef = doc(db, 'artworks', artworkId);
   const snap = await getDoc(docRef);
@@ -157,7 +240,6 @@ export async function getSimilarArtworks(artwork, maxItems = 3) {
     .map((d) => ({ id: d.id, ...d.data() }))
     .filter((item) => item.id !== artwork.id);
 
-  // Boost artworks that share tags with the current piece
   if (targetTags.size > 0) {
     candidates.sort((a, b) => {
       const aMatches = (a.tags || []).filter((t) => targetTags.has(t)).length;
@@ -178,6 +260,7 @@ export async function createArtworkSubmission({
   category,
   toolsUsed = '',
   tagsInput = '',
+  processVideoUrl = '',
   file,
   wipFiles = [],
   challenge = null,
@@ -187,6 +270,7 @@ export async function createArtworkSubmission({
   const cleanDescription = description.trim();
   const cleanTools = toolsUsed.trim();
   const parsedTags = parseArtworkTags(tagsInput);
+  const videoCheck = parseProcessVideoUrl(processVideoUrl);
 
   if (cleanTitle.length < 3 || cleanTitle.length > 100) {
     throw new Error('Title must be between 3 and 100 characters.');
@@ -199,6 +283,9 @@ export async function createArtworkSubmission({
   }
   if (cleanTools.length > 120) {
     throw new Error('Tools / medium used must be 120 characters or fewer.');
+  }
+  if (!videoCheck.valid) {
+    throw new Error(videoCheck.error);
   }
 
   const validWipFiles = Array.isArray(wipFiles) ? wipFiles.slice(0, 2) : [];
@@ -251,6 +338,7 @@ export async function createArtworkSubmission({
     category,
     toolsUsed: cleanTools,
     tags: parsedTags,
+    processVideoUrl: videoCheck.url,
     imageUrl,
     imagePublicId: publicId,
     wipImages,
@@ -263,5 +351,12 @@ export async function createArtworkSubmission({
     updatedAt: serverTimestamp(),
   });
 
-  return { id: docRef.id, imageUrl, imagePublicId: publicId, wipImages, tags: parsedTags };
+  return {
+    id: docRef.id,
+    imageUrl,
+    imagePublicId: publicId,
+    wipImages,
+    tags: parsedTags,
+    processVideoUrl: videoCheck.url,
+  };
 }

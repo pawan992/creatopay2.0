@@ -3,10 +3,12 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import {
   ArrowLeft,
   AtSign,
+  Box,
   Briefcase,
   Calendar,
   Camera,
   Check,
+  Coffee,
   Copy,
   Edit3,
   ExternalLink,
@@ -23,11 +25,13 @@ import {
   Trash2,
   Upload,
   User,
+  Users,
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { getUserProfileById, updateArtistProfile } from '../services/userService';
+import { updateArtistSupportProfile } from '../services/supportService';
 import { getArtworksByArtist } from '../services/artworkService';
 import {
   createArtistCollection,
@@ -54,6 +58,8 @@ import { ARTWORK_STATUS } from '../constants/appConfig';
 import usePageMeta from '../hooks/usePageMeta';
 import ArtworkGrid from '../components/artwork/ArtworkGrid';
 import ArtistBadges from '../components/artist/ArtistBadges';
+import FollowButton from '../components/artist/FollowButton';
+import SupportArtistModal from '../components/artist/SupportArtistModal';
 import PortfolioCollectionModal from '../components/artist/PortfolioCollectionModal';
 import CommissionInquiryModal from '../components/artist/CommissionInquiryModal';
 import ConfirmationModal from '../components/common/ConfirmationModal';
@@ -112,8 +118,9 @@ export default function ArtistProfilePage({ handleParam = null }) {
   const [selectedCollectionId, setSelectedCollectionId] = useState(null);
   const [copiedLink, setCopiedLink] = useState(false);
 
-  // Commission modal & inquiry actions
+  // Modals & inquiry actions
   const [commissionModalOpen, setCommissionModalOpen] = useState(false);
+  const [supportModalOpen, setSupportModalOpen] = useState(false);
   const [busyInquiryId, setBusyInquiryId] = useState('');
 
   // Edit profile state
@@ -128,6 +135,9 @@ export default function ArtistProfilePage({ handleParam = null }) {
   const [commissionsOpen, setCommissionsOpen] = useState(false);
   const [commissionRate, setCommissionRate] = useState('');
   const [commissionNote, setCommissionNote] = useState('');
+  const [upiId, setUpiId] = useState('');
+  const [supportUrl, setSupportUrl] = useState('');
+  const [supportNote, setSupportNote] = useState('');
   const [avatarFile, setAvatarFile] = useState(null);
   const [avatarPreview, setAvatarPreview] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
@@ -291,6 +301,9 @@ export default function ArtistProfilePage({ handleParam = null }) {
     setCommissionsOpen(Boolean(artist?.commissionsOpen));
     setCommissionRate(artist?.commissionRate || '');
     setCommissionNote(artist?.commissionNote || '');
+    setUpiId(artist?.upiId || '');
+    setSupportUrl(artist?.supportUrl || '');
+    setSupportNote(artist?.supportNote || '');
     setAvatarFile(null);
     setEditError('');
     setEditing(true);
@@ -378,7 +391,18 @@ export default function ArtistProfilePage({ handleParam = null }) {
         currentPhotoURL: artist?.photoURL || '',
       });
 
-      setArtist((prev) => ({ ...prev, ...updated, username: finalUsername }));
+      const supportSaved = await updateArtistSupportProfile(user.uid, {
+        upiId,
+        supportUrl,
+        supportNote,
+      });
+
+      setArtist((prev) => ({
+        ...prev,
+        ...updated,
+        ...supportSaved,
+        username: finalUsername,
+      }));
       setAvatarFile(null);
       setEditing(false);
       toast.success('Portfolio profile updated!');
@@ -489,20 +513,30 @@ export default function ArtistProfilePage({ handleParam = null }) {
   }
 
   const displayedAvatar = avatarPreview || getAvatarUrl(artist.photoURL, 240);
+  const followerCount = Number(artist.followerCount || 0);
+  const followingCount = Number(artist.followingCount || 0);
+  const hasTipJar = Boolean(artist.upiId || artist.supportUrl);
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
+    <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
       {/* Artist Portfolio Header / Edit Form */}
-      <section className="card-surface p-6 sm:p-8">
+      <section className="glass-panel relative overflow-hidden border-white/10 p-6 sm:p-8">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-accent-violet/20 blur-[100px]"
+        />
+
         {editing ? (
-          <form onSubmit={handleSaveProfile} className="space-y-6" noValidate>
-            <div className="flex items-center justify-between border-b border-surface-border pb-4">
-              <h2 className="text-lg font-bold text-ink-primary">Edit Your Portfolio Profile</h2>
+          <form onSubmit={handleSaveProfile} className="relative space-y-6" noValidate>
+            <div className="flex items-center justify-between border-b border-white/10 pb-4">
+              <h2 className="font-display text-lg font-bold text-white">
+                Edit Your Portfolio Profile
+              </h2>
               <button
                 type="button"
                 onClick={cancelEditing}
                 disabled={savingProfile}
-                className="text-ink-muted hover:text-ink-primary"
+                className="text-ink-muted hover:text-white"
                 aria-label="Cancel editing"
               >
                 <X className="h-5 w-5" />
@@ -552,16 +586,16 @@ export default function ArtistProfilePage({ handleParam = null }) {
               </div>
 
               <div className="text-xs text-ink-secondary">
-                <p className="font-semibold text-ink-primary">Profile Photo</p>
+                <p className="font-semibold text-white">Profile Photo</p>
                 <p className="mt-1">JPEG, PNG, or WebP up to 5 MB. Square photos look best.</p>
               </div>
             </div>
 
             {/* Custom @username Handle */}
-            <div className="rounded-2xl border border-accent-violet/30 bg-accent-violet/5 p-4">
+            <div className="rounded-2xl border border-accent-violet/30 bg-accent-violet/10 p-4">
               <label
                 htmlFor="profile-username"
-                className="mb-1.5 block text-xs font-semibold text-ink-primary"
+                className="mb-1.5 block text-xs font-semibold text-white"
               >
                 Custom Portfolio Handle (/@username)
               </label>
@@ -593,7 +627,7 @@ export default function ArtistProfilePage({ handleParam = null }) {
               </div>
               <p className="mt-2 text-xs text-ink-muted">
                 Your shareable link:{' '}
-                <span className="font-medium text-ink-primary">
+                <span className="font-medium text-white">
                   {window.location.origin}/@{usernameInput || 'your_handle'}
                 </span>
               </p>
@@ -709,11 +743,83 @@ export default function ArtistProfilePage({ handleParam = null }) {
               />
             </div>
 
+            {/* Direct UPI Tip Jar Settings */}
+            <div className="space-y-4 rounded-2xl border border-accent-violet/30 bg-accent-violet/5 p-4 sm:p-5">
+              <div>
+                <p className="flex items-center gap-2 text-sm font-bold text-white">
+                  <Coffee className="h-4 w-4 text-accent-gold" />
+                  Direct Supporter Tip Jar (0% Platform Fee)
+                </p>
+                <p className="mt-0.5 text-xs text-ink-secondary">
+                  Add your UPI ID for instant QR/app tips or an external creator support page.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="profile-upi-id"
+                    className="mb-1.5 block text-xs font-semibold text-ink-primary"
+                  >
+                    UPI ID (Optional)
+                  </label>
+                  <input
+                    id="profile-upi-id"
+                    type="text"
+                    maxLength={80}
+                    disabled={savingProfile}
+                    value={upiId}
+                    onChange={(e) => setUpiId(e.target.value)}
+                    placeholder="e.g., yourname@okaxis"
+                    className="input-field"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="profile-support-url"
+                    className="mb-1.5 block text-xs font-semibold text-ink-primary"
+                  >
+                    External Tip Link (Optional)
+                  </label>
+                  <input
+                    id="profile-support-url"
+                    type="url"
+                    maxLength={200}
+                    disabled={savingProfile}
+                    value={supportUrl}
+                    onChange={(e) => setSupportUrl(e.target.value)}
+                    placeholder="https://buymeacoffee.com/yourhandle"
+                    className="input-field"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="profile-support-note"
+                  className="mb-1.5 block text-xs font-semibold text-ink-primary"
+                >
+                  Supporter Message (Optional)
+                </label>
+                <input
+                  id="profile-support-note"
+                  type="text"
+                  maxLength={180}
+                  disabled={savingProfile}
+                  value={supportNote}
+                  onChange={(e) => setSupportNote(e.target.value)}
+                  placeholder="e.g., Every tip goes straight into sketchbooks, inks & canvas!"
+                  className="input-field"
+                />
+              </div>
+            </div>
+
             {/* Commissions Settings */}
             <div className="space-y-4 rounded-2xl border border-accent-gold/30 bg-accent-gold/5 p-4 sm:p-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <p className="flex items-center gap-2 text-sm font-bold text-ink-primary">
+                  <p className="flex items-center gap-2 text-sm font-bold text-white">
                     <Briefcase className="h-4 w-4 text-accent-gold" />
                     Open for Commissions
                   </p>
@@ -736,7 +842,7 @@ export default function ArtistProfilePage({ handleParam = null }) {
               </div>
 
               {commissionsOpen && (
-                <div className="grid grid-cols-1 gap-4 border-t border-surface-border pt-4 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 border-t border-white/10 pt-4 sm:grid-cols-2">
                   <div>
                     <label
                       htmlFor="profile-comm-rate"
@@ -803,31 +909,34 @@ export default function ArtistProfilePage({ handleParam = null }) {
             </div>
           </form>
         ) : (
-          <div className="space-y-6">
+          <div className="relative space-y-6">
             <div className="flex flex-col items-start gap-6 sm:flex-row sm:items-center">
-              <div className="h-24 w-24 shrink-0 overflow-hidden rounded-full border-2 border-accent-violet/50 bg-surface-elevated">
-                {displayedAvatar ? (
-                  <img
-                    src={displayedAvatar}
-                    alt={artist.displayName}
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  <div className="flex h-full w-full items-center justify-center text-ink-muted">
-                    <User className="h-10 w-10" />
-                  </div>
-                )}
+              {/* Glowing Gradient Ring Avatar */}
+              <div className="shrink-0 rounded-full bg-gradient-to-tr from-[#7C3AED] via-[#D946EF] to-[#F5C451] p-[3px] shadow-glow">
+                <div className="h-24 w-24 overflow-hidden rounded-full bg-canvas p-0.5">
+                  {displayedAvatar ? (
+                    <img
+                      src={displayedAvatar}
+                      alt={artist.displayName}
+                      className="h-full w-full rounded-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center rounded-full bg-surface-elevated text-ink-muted">
+                      <User className="h-10 w-10" />
+                    </div>
+                  )}
+                </div>
               </div>
 
-              <div className="flex-1">
+              <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div>
                     <div className="flex flex-wrap items-center gap-2.5">
-                      <h1 className="text-2xl font-extrabold text-ink-primary sm:text-3xl">
+                      <h1 className="font-display text-2xl font-extrabold text-white sm:text-3xl">
                         {artist.displayName || 'Artist'}
                       </h1>
                       {artist.username && (
-                        <span className="rounded-lg border border-accent-violet/30 bg-accent-violet/10 px-2.5 py-0.5 text-xs font-semibold text-accent-violet">
+                        <span className="rounded-full border border-accent-violet/35 bg-accent-violet/15 px-3 py-0.5 text-xs font-semibold text-purple-200">
                           @{artist.username}
                         </span>
                       )}
@@ -837,15 +946,49 @@ export default function ArtistProfilePage({ handleParam = null }) {
                     )}
                   </div>
 
-                  <div className="flex flex-wrap gap-2.5">
+                  {/* Action Buttons */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {!isOwnProfile && (
+                      <FollowButton
+                        artistId={resolvedUid}
+                        artistName={artist.displayName || 'this artist'}
+                        onFollowChange={({ followerCount: nextCount }) => {
+                          setArtist((prev) =>
+                            prev ? { ...prev, followerCount: nextCount } : prev
+                          );
+                        }}
+                      />
+                    )}
+
+                    {!isOwnProfile && hasTipJar && (
+                      <button
+                        type="button"
+                        onClick={() => setSupportModalOpen(true)}
+                        className="btn-gold py-2 text-xs"
+                      >
+                        <Coffee className="h-3.5 w-3.5" />
+                        Support Artist
+                      </button>
+                    )}
+
+                    {approvedArtworks.length > 0 && (
+                      <Link
+                        to={`/gallery-3d?artist=${resolvedUid}`}
+                        className="btn-secondary border-accent-gold/40 py-2 text-xs text-accent-gold hover:border-accent-gold hover:text-accent-gold"
+                      >
+                        <Box className="h-3.5 w-3.5" />
+                        3D Gallery
+                      </Link>
+                    )}
+
                     {!isOwnProfile && artist.commissionsOpen && (
                       <button
                         type="button"
                         onClick={handleOpenCommissionModal}
-                        className="btn-gold py-2 text-xs"
+                        className="btn-secondary border-emerald-500/40 py-2 text-xs text-emerald-300 hover:border-emerald-400"
                       >
-                        <Briefcase className="h-4 w-4" />
-                        Request Commission
+                        <Briefcase className="h-3.5 w-3.5" />
+                        Commission
                       </button>
                     )}
 
@@ -859,7 +1002,7 @@ export default function ArtistProfilePage({ handleParam = null }) {
                       ) : (
                         <Copy className="h-3.5 w-3.5" />
                       )}
-                      {copiedLink ? 'Link Copied' : 'Share Portfolio'}
+                      {copiedLink ? 'Link Copied' : 'Share'}
                     </button>
 
                     {isOwnProfile && (
@@ -892,7 +1035,24 @@ export default function ArtistProfilePage({ handleParam = null }) {
                   {artist.bio || 'No bio added yet.'}
                 </p>
 
+                {/* Live Social & Portfolio Stats Row */}
                 <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-ink-muted">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-white">
+                    <Users className="h-3.5 w-3.5 text-emerald-400" />
+                    {followerCount} {followerCount === 1 ? 'Follower' : 'Followers'}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 font-medium text-ink-secondary">
+                    <strong className="text-white">{followingCount}</strong> Following
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 font-medium text-white">
+                    <ImageIcon className="h-3.5 w-3.5 text-accent-violet" />
+                    {approvedArtworks.length}{' '}
+                    {approvedArtworks.length === 1 ? 'Artwork' : 'Artworks'}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 font-medium text-white">
+                    <Heart className="h-3.5 w-3.5 text-accent-gold" />
+                    {totalVotesReceived} {totalVotesReceived === 1 ? 'Vote' : 'Votes'}
+                  </span>
                   {artist.location && (
                     <span className="inline-flex items-center gap-1.5">
                       <MapPin className="h-3.5 w-3.5 text-accent-gold" />
@@ -915,15 +1075,6 @@ export default function ArtistProfilePage({ handleParam = null }) {
                     <Calendar className="h-3.5 w-3.5 text-accent-violet" />
                     {formatJoinedDate(artist.createdAt)}
                   </span>
-                  <span className="inline-flex items-center gap-1.5 font-medium text-ink-primary">
-                    <ImageIcon className="h-3.5 w-3.5 text-accent-violet" />
-                    {approvedArtworks.length} Approved{' '}
-                    {approvedArtworks.length === 1 ? 'Artwork' : 'Artworks'}
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 font-medium text-ink-primary">
-                    <Heart className="h-3.5 w-3.5 text-accent-gold" />
-                    {totalVotesReceived} Total {totalVotesReceived === 1 ? 'Vote' : 'Votes'}
-                  </span>
                 </div>
               </div>
             </div>
@@ -934,11 +1085,11 @@ export default function ArtistProfilePage({ handleParam = null }) {
                 <div className="space-y-0.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-300">
-                      <span className="h-2 w-2 rounded-full bg-emerald-400" />
+                      <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
                       Open for Commissions
                     </span>
                     {artist.commissionRate && (
-                      <span className="rounded-md bg-surface-elevated px-2 py-0.5 text-xs font-semibold text-accent-gold">
+                      <span className="rounded-full bg-surface-elevated px-2.5 py-0.5 text-xs font-semibold text-accent-gold">
                         {artist.commissionRate}
                       </span>
                     )}
@@ -965,15 +1116,15 @@ export default function ArtistProfilePage({ handleParam = null }) {
       </section>
 
       {/* Portfolio Navigation Tabs */}
-      <div className="mt-10 flex flex-wrap items-center justify-between gap-4 border-b border-surface-border pb-4">
+      <div className="mt-10 flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-4">
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
             onClick={() => selectPortfolioTab('artworks')}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${
+            className={`inline-flex items-center gap-2 rounded-full px-5 py-2 text-xs font-bold transition sm:text-sm ${
               activeTab === 'artworks'
-                ? 'bg-accent-violet text-white shadow-glow'
-                : 'border border-surface-border bg-surface text-ink-secondary hover:text-ink-primary'
+                ? 'bg-gradient-to-r from-[#7C3AED] to-[#A855F7] text-white shadow-glow'
+                : 'border border-white/10 bg-white/5 text-ink-secondary hover:text-white'
             }`}
           >
             <Palette className="h-4 w-4" />
@@ -983,10 +1134,10 @@ export default function ArtistProfilePage({ handleParam = null }) {
           <button
             type="button"
             onClick={() => selectPortfolioTab('collections')}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${
+            className={`inline-flex items-center gap-2 rounded-full px-5 py-2 text-xs font-bold transition sm:text-sm ${
               activeTab === 'collections'
-                ? 'bg-accent-violet text-white shadow-glow'
-                : 'border border-surface-border bg-surface text-ink-secondary hover:text-ink-primary'
+                ? 'bg-gradient-to-r from-[#7C3AED] to-[#A855F7] text-white shadow-glow'
+                : 'border border-white/10 bg-white/5 text-ink-secondary hover:text-white'
             }`}
           >
             <Layers className="h-4 w-4" />
@@ -997,10 +1148,10 @@ export default function ArtistProfilePage({ handleParam = null }) {
             <button
               type="button"
               onClick={() => selectPortfolioTab('inquiries')}
-              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${
+              className={`inline-flex items-center gap-2 rounded-full px-5 py-2 text-xs font-bold transition sm:text-sm ${
                 activeTab === 'inquiries'
-                  ? 'bg-accent-violet text-white shadow-glow'
-                  : 'border border-surface-border bg-surface text-ink-secondary hover:text-ink-primary'
+                  ? 'bg-gradient-to-r from-[#7C3AED] to-[#A855F7] text-white shadow-glow'
+                  : 'border border-white/10 bg-white/5 text-ink-secondary hover:text-white'
               }`}
             >
               <Inbox className="h-4 w-4" />
@@ -1076,7 +1227,9 @@ export default function ArtistProfilePage({ handleParam = null }) {
                     <ArrowLeft className="h-3.5 w-3.5" />
                     All Collections
                   </button>
-                  <h2 className="text-2xl font-bold text-ink-primary">{activeCollection.title}</h2>
+                  <h2 className="font-display text-2xl font-bold text-white">
+                    {activeCollection.title}
+                  </h2>
                   {activeCollection.description && (
                     <p className="mt-1 text-sm text-ink-secondary">
                       {activeCollection.description}
@@ -1100,7 +1253,7 @@ export default function ArtistProfilePage({ handleParam = null }) {
                     <button
                       type="button"
                       onClick={() => setDeletingCollection(activeCollection)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/20"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/20"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                       Delete
@@ -1154,7 +1307,7 @@ export default function ArtistProfilePage({ handleParam = null }) {
                 return (
                   <article
                     key={col.id}
-                    className="card-surface group overflow-hidden hover:border-accent-violet/50 hover:shadow-glow"
+                    className="card-surface group overflow-hidden border-white/10 hover:border-accent-violet/60 hover:shadow-glow"
                   >
                     <button
                       type="button"
@@ -1174,13 +1327,13 @@ export default function ArtistProfilePage({ handleParam = null }) {
                             <Layers className="h-10 w-10" />
                           </div>
                         )}
-                        <span className="absolute bottom-3 right-3 rounded-lg bg-canvas/85 px-2.5 py-1 text-xs font-semibold text-ink-primary backdrop-blur-sm">
+                        <span className="absolute bottom-3 right-3 rounded-full bg-canvas/85 px-3 py-1 text-xs font-semibold text-white backdrop-blur-sm">
                           {count} {count === 1 ? 'piece' : 'pieces'}
                         </span>
                       </div>
 
                       <div className="p-5">
-                        <h3 className="text-base font-bold text-ink-primary group-hover:text-accent-violet">
+                        <h3 className="font-display text-base font-bold text-white group-hover:text-accent-violet">
                           {col.title}
                         </h3>
                         <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-ink-secondary">
@@ -1190,7 +1343,7 @@ export default function ArtistProfilePage({ handleParam = null }) {
                     </button>
 
                     {isOwnProfile && (
-                      <div className="flex items-center justify-end gap-2 border-t border-surface-border px-4 py-2.5">
+                      <div className="flex items-center justify-end gap-2 border-t border-white/10 px-4 py-2.5">
                         <button
                           type="button"
                           onClick={() => {
@@ -1201,7 +1354,7 @@ export default function ArtistProfilePage({ handleParam = null }) {
                         >
                           Edit
                         </button>
-                        <span className="text-surface-border">|</span>
+                        <span className="text-white/15">|</span>
                         <button
                           type="button"
                           onClick={() => setDeletingCollection(col)}
@@ -1246,34 +1399,32 @@ export default function ArtistProfilePage({ handleParam = null }) {
                 return (
                   <article
                     key={inq.id}
-                    className={`card-surface p-5 sm:p-6 ${
-                      inq.status === 'new' ? 'border-accent-gold/40 bg-accent-gold/5' : ''
+                    className={`card-surface border-white/10 p-5 sm:p-6 ${
+                      inq.status === 'new' ? 'border-accent-gold/45 bg-accent-gold/5' : ''
                     }`}
                   >
                     <div className="flex flex-wrap items-start justify-between gap-4">
                       <div>
                         <div className="flex flex-wrap items-center gap-2.5">
-                          <h3 className="text-base font-bold text-ink-primary">{inq.senderName}</h3>
+                          <h3 className="text-base font-bold text-white">{inq.senderName}</h3>
                           <span
                             className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize ${
                               inq.status === 'new'
                                 ? 'bg-accent-gold/20 text-accent-gold'
                                 : inq.status === 'replied'
                                 ? 'bg-emerald-500/15 text-emerald-300'
-                                : 'bg-surface-elevated text-ink-muted'
+                                : 'bg-white/10 text-ink-muted'
                             }`}
                           >
                             {inq.status}
                           </span>
-                          <span className="rounded-md bg-surface-elevated px-2.5 py-0.5 text-xs font-semibold text-accent-violet">
+                          <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-semibold text-accent-violet">
                             Budget: {inq.budget}
                           </span>
                         </div>
                         <p className="mt-1 text-xs text-ink-secondary">
                           Reply contact:{' '}
-                          <strong className="select-all text-ink-primary">
-                            {inq.senderContact}
-                          </strong>{' '}
+                          <strong className="select-all text-white">{inq.senderContact}</strong>{' '}
                           &bull; {formatInquiryDate(inq.createdAt)}
                         </p>
                       </div>
@@ -1284,7 +1435,7 @@ export default function ArtistProfilePage({ handleParam = null }) {
                             type="button"
                             disabled={isBusy}
                             onClick={() => handleInquiryStatus(inq.id, 'replied')}
-                            className="rounded-xl bg-emerald-600/20 px-3 py-1.5 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-600/30 disabled:opacity-50"
+                            className="rounded-full bg-emerald-600/20 px-3.5 py-1.5 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-600/30 disabled:opacity-50"
                           >
                             Mark Replied
                           </button>
@@ -1303,7 +1454,7 @@ export default function ArtistProfilePage({ handleParam = null }) {
                           type="button"
                           disabled={isBusy}
                           onClick={() => handleDeleteInquiry(inq.id)}
-                          className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-1.5 text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
+                          className="rounded-full border border-rose-500/30 bg-rose-500/10 p-1.5 text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
                           aria-label="Delete inquiry"
                           title="Delete inquiry"
                         >
@@ -1312,7 +1463,7 @@ export default function ArtistProfilePage({ handleParam = null }) {
                       </div>
                     </div>
 
-                    <p className="mt-4 whitespace-pre-line rounded-xl border border-surface-border bg-canvas/60 p-4 text-sm leading-relaxed text-ink-secondary">
+                    <p className="mt-4 whitespace-pre-line rounded-xl border border-white/10 bg-canvas/60 p-4 text-sm leading-relaxed text-ink-secondary">
                       {inq.projectDetails}
                     </p>
                   </article>
@@ -1327,7 +1478,7 @@ export default function ArtistProfilePage({ handleParam = null }) {
       {isOwnProfile && pendingOrRejected.length > 0 && activeTab !== 'inquiries' && (
         <section className="mt-14">
           <div className="mb-4">
-            <h2 className="text-xl font-bold text-ink-primary">
+            <h2 className="font-display text-xl font-bold text-white">
               Your Pending &amp; Reviewed Submissions ({pendingOrRejected.length})
             </h2>
             <p className="mt-1 text-xs text-ink-secondary">
@@ -1340,7 +1491,7 @@ export default function ArtistProfilePage({ handleParam = null }) {
               <Link
                 key={item.id}
                 to={`/artwork/${item.id}`}
-                className="card-surface flex items-center gap-4 p-4 hover:border-accent-violet/50"
+                className="card-surface flex items-center gap-4 border-white/10 p-4 hover:border-accent-violet/50"
               >
                 <img
                   src={getThumbnailUrl(item.imageUrl, 200)}
@@ -1348,7 +1499,7 @@ export default function ArtistProfilePage({ handleParam = null }) {
                   className="h-16 w-16 rounded-xl bg-surface-elevated object-cover"
                 />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold text-ink-primary">{item.title}</p>
+                  <p className="truncate text-sm font-semibold text-white">{item.title}</p>
                   <p className="mt-0.5 text-xs text-ink-muted">{item.category}</p>
                   <span
                     className={`mt-1.5 inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${
@@ -1384,6 +1535,13 @@ export default function ArtistProfilePage({ handleParam = null }) {
         isOpen={commissionModalOpen}
         artist={artist}
         onClose={() => setCommissionModalOpen(false)}
+      />
+
+      {/* Direct Artist UPI Support Modal */}
+      <SupportArtistModal
+        isOpen={supportModalOpen}
+        artist={artist}
+        onClose={() => setSupportModalOpen(false)}
       />
 
       {/* Delete Collection Confirmation */}

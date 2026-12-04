@@ -5,6 +5,7 @@ import {
   BarChart3,
   Bell,
   Bookmark,
+  Box,
   LogOut,
   Menu,
   Search,
@@ -22,7 +23,7 @@ const navLinks = [
   { to: '/', label: 'Home' },
   { to: '/challenges', label: 'Challenges' },
   { to: '/explore', label: 'Explore Art' },
-  { to: '/#featured-artists', label: 'Featured Artists', isHash: true },
+  { to: '/gallery-3d', label: '3D Museum', is3D: true },
   { to: '/submit', label: 'Submit Artwork' },
 ];
 
@@ -52,7 +53,7 @@ export default function Navbar() {
   };
 
   const linkClass = ({ isActive }) =>
-    `relative px-3 py-1.5 text-sm font-medium transition-colors duration-200 ${
+    `relative inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium transition-colors duration-200 ${
       isActive ? 'text-white' : 'text-ink-secondary hover:text-white'
     }`;
 
@@ -76,32 +77,23 @@ export default function Navbar() {
 
         {/* Desktop Nav */}
         <nav className="hidden items-center gap-1 lg:flex">
-          {navLinks.map((item) =>
-            item.isHash ? (
-              <a
-                key={item.label}
-                href={item.to}
-                className="px-3 py-1.5 text-sm font-medium text-ink-secondary transition-colors hover:text-white"
-              >
-                {item.label}
-              </a>
-            ) : (
-              <NavLink key={item.to} to={item.to} end={item.to === '/'} className={linkClass}>
-                {({ isActive }) => (
-                  <>
-                    <span>{item.label}</span>
-                    {isActive && (
-                      <motion.span
-                        layoutId="nav-active-pill"
-                        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                        className="absolute inset-x-2 -bottom-[17px] h-[2px] rounded-full bg-gradient-to-r from-[#8B5CF6] to-[#EC4899] shadow-glow"
-                      />
-                    )}
-                  </>
-                )}
-              </NavLink>
-            )
-          )}
+          {navLinks.map((item) => (
+            <NavLink key={item.to} to={item.to} end={item.to === '/'} className={linkClass}>
+              {({ isActive }) => (
+                <>
+                  {item.is3D && <Box className="h-3.5 w-3.5 text-accent-gold" />}
+                  <span>{item.label}</span>
+                  {isActive && (
+                    <motion.span
+                      layoutId="nav-active-pill"
+                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                      className="absolute inset-x-2 -bottom-[17px] h-[2px] rounded-full bg-gradient-to-r from-[#8B5CF6] to-[#EC4899] shadow-glow"
+                    />
+                  )}
+                </>
+              )}
+            </NavLink>
+          ))}
         </nav>
 
         {/* Desktop Right Actions */}
@@ -204,11 +196,12 @@ export default function Navbar() {
         {/* Mobile Right Controls */}
         <div className="flex items-center gap-1.5 lg:hidden">
           <Link
-            to="/explore"
-            className="rounded-full p-2 text-ink-secondary hover:bg-white/5 hover:text-white"
-            aria-label="Explore artworks"
+            to="/gallery-3d"
+            className="rounded-full p-2 text-accent-gold hover:bg-white/5"
+            aria-label="3D Virtual Museum"
+            title="3D Museum"
           >
-            <Search className="h-4 w-4" />
+            <Box className="h-4 w-4" />
           </Link>
           {user && <NotificationBell />}
           <button
@@ -233,35 +226,25 @@ export default function Navbar() {
             className="overflow-hidden border-t border-white/10 bg-[#0E0C1A]/95 backdrop-blur-2xl lg:hidden"
           >
             <div className="flex flex-col gap-1.5 px-4 pb-5 pt-3">
-              {navLinks.map((item) =>
-                item.isHash ? (
-                  <a
-                    key={item.label}
-                    href={item.to}
-                    onClick={() => setMobileOpen(false)}
-                    className="rounded-xl px-3.5 py-2.5 text-sm font-medium text-ink-secondary hover:bg-white/5 hover:text-white"
-                  >
-                    {item.label}
-                  </a>
-                ) : (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    end={item.to === '/'}
-                    onClick={() => setMobileOpen(false)}
-                    className={({ isActive }) =>
-                      `flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-sm font-medium transition ${
-                        isActive
-                          ? 'bg-accent-violet/20 text-white ring-1 ring-accent-violet/40'
-                          : 'text-ink-secondary hover:bg-white/5 hover:text-white'
-                      }`
-                    }
-                  >
-                    {item.to === '/submit' && <Upload className="h-4 w-4 text-accent-gold" />}
-                    {item.label}
-                  </NavLink>
-                )
-              )}
+              {navLinks.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.to === '/'}
+                  onClick={() => setMobileOpen(false)}
+                  className={({ isActive }) =>
+                    `flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-sm font-medium transition ${
+                      isActive
+                        ? 'bg-accent-violet/20 text-white ring-1 ring-accent-violet/40'
+                        : 'text-ink-secondary hover:bg-white/5 hover:text-white'
+                    }`
+                  }
+                >
+                  {item.is3D && <Box className="h-4 w-4 text-accent-gold" />}
+                  {item.to === '/submit' && <Upload className="h-4 w-4 text-accent-violet" />}
+                  {item.label}
+                </NavLink>
+              ))}
 
               <div className="my-2 border-t border-white/10" />
 
