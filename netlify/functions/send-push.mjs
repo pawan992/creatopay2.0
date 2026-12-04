@@ -19,16 +19,21 @@ export const handler = async (event) => {
   }
 
   try {
-    const [adminMod, webpushMod] = await Promise.all([
-      import('firebase-admin'),
+    const [appMod, authMod, firestoreMod, webpushMod] = await Promise.all([
+      import('firebase-admin/app'),
+      import('firebase-admin/auth'),
+      import('firebase-admin/firestore'),
       import('web-push'),
     ]);
 
-    const admin = adminMod.apps ? adminMod : adminMod.default;
+    const fbApp = appMod.initializeApp ? appMod : appMod.default;
+    const fbAuth = authMod.getAuth ? authMod : authMod.default;
+    const fbFirestore = firestoreMod.getFirestore ? firestoreMod : firestoreMod.default;
     const webpush = webpushMod.setVapidDetails ? webpushMod : webpushMod.default;
 
-    // 1. Initialize Firebase Admin
-    if (!admin.apps.length) {
+    // 1. Initialize Firebase Admin (modular ESM-safe)
+    const existingApps = typeof fbApp.getApps === 'function' ? fbApp.getApps() : [];
+    if (existingApps.length === 0) {
       const projectId = (process.env.FIREBASE_PROJECT_ID || '').trim();
       const clientEmail = (process.env.FIREBASE_CLIENT_EMAIL || '').trim();
       const rawPrivateKey = (process.env.FIREBASE_PRIVATE_KEY || '').trim();
@@ -45,8 +50,8 @@ export const handler = async (event) => {
         .replace(/\\n/g, '\n')
         .replace(/\r/g, '');
 
-      admin.initializeApp({
-        credential: admin.credential.cert({
+      fbApp.initializeApp({
+        credential: fbApp.cert({
           projectId,
           clientEmail,
           privateKey,
@@ -83,7 +88,7 @@ export const handler = async (event) => {
       return jsonResponse(401, { error: 'Missing authentication token.' });
     }
 
-    const decoded = await admin.auth().verifyIdToken(token);
+    const decoded = await fbAuth.getAuth().verifyIdToken(token);
     const callerUid = decoded.uid;
 
     const body = JSON.parse(event.body || '{}');
@@ -104,7 +109,7 @@ export const handler = async (event) => {
       return jsonResponse(200, { ok: true, sent: 0, skipped: true });
     }
 
-    const db = admin.firestore();
+    const db = fbFirestore.getFirestore();
     let totalSent = 0;
     let totalCleaned = 0;
     let lastError = '';
