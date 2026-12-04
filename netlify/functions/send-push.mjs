@@ -9,6 +9,36 @@ function jsonResponse(statusCode, body) {
   };
 }
 
+async function verifyFirebaseTokenViaRest(idToken) {
+  const apiKey = (
+    process.env.VITE_FIREBASE_API_KEY ||
+    process.env.FIREBASE_API_KEY ||
+    ''
+  ).trim();
+
+  if (!apiKey) {
+    throw new Error('Netlify par VITE_FIREBASE_API_KEY missing hai.');
+  }
+
+  const res = await fetch(
+    `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken }),
+    }
+  );
+
+  const data = await res.json().catch(() => ({}));
+  const uid = data?.users?.[0]?.localId;
+
+  if (!res.ok || !uid) {
+    throw new Error('Invalid or expired login session. Please refresh and try again.');
+  }
+
+  return uid;
+}
+
 export const handler = async (event) => {
   if (event.httpMethod === 'OPTIONS') {
     return { statusCode: 204, body: '' };
@@ -19,19 +49,17 @@ export const handler = async (event) => {
   }
 
   try {
-    const [appMod, authMod, firestoreMod, webpushMod] = await Promise.all([
+    const [appMod, firestoreMod, webpushMod] = await Promise.all([
       import('firebase-admin/app'),
-      import('firebase-admin/auth'),
       import('firebase-admin/firestore'),
       import('web-push'),
     ]);
 
     const fbApp = appMod.initializeApp ? appMod : appMod.default;
-    const fbAuth = authMod.getAuth ? authMod : authMod.default;
     const fbFirestore = firestoreMod.getFirestore ? firestoreMod : firestoreMod.default;
     const webpush = webpushMod.setVapidDetails ? webpushMod : webpushMod.default;
 
-    // 1. Initialize Firebase Admin (modular ESM-safe)
+    // 1. Initialize Firebase Admin (Firestore only — avoids jwks-rsa/jose conflict)
     const existingApps = typeof fbApp.getApps === 'function' ? fbApp.getApps() : [];
     if (existingApps.length === 0) {
       const projectId = (process.env.FIREBASE_PROJECT_ID || '').trim();
@@ -80,7 +108,7 @@ export const handler = async (event) => {
 
     webpush.setVapidDetails(subject, publicKey, privateKey);
 
-    // 3. Verify Caller Firebase ID Token
+    // 3. Verify Caller Firebase ID Token via Google REST API
     const authHeader = event.headers.authorization || event.headers.Authorization || '';
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
 
@@ -88,8 +116,7 @@ export const handler = async (event) => {
       return jsonResponse(401, { error: 'Missing authentication token.' });
     }
 
-    const decoded = await fbAuth.getAuth().verifyIdToken(token);
-    const callerUid = decoded.uid;
+    const callerUid = await verifyFirebaseTokenViaRest(token);
 
     const body = JSON.parse(event.body || '{}');
     const recipientIds = Array.isArray(body.recipientIds)
