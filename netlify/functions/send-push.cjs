@@ -1,57 +1,3 @@
-import { cert, getApps, initializeApp } from 'firebase-admin/app';
-import { getAuth } from 'firebase-admin/auth';
-import { getFirestore } from 'firebase-admin/firestore';
-import * as webpushNamespace from 'web-push';
-
-const webpush = webpushNamespace.setVapidDetails
-  ? webpushNamespace
-  : webpushNamespace.default;
-
-function getFirebaseServices() {
-  if (!getApps().length) {
-    const projectId = (process.env.FIREBASE_PROJECT_ID || '').trim();
-    const clientEmail = (process.env.FIREBASE_CLIENT_EMAIL || '').trim();
-    const rawPrivateKey = (process.env.FIREBASE_PRIVATE_KEY || '').trim();
-
-    if (!projectId || !clientEmail || !rawPrivateKey) {
-      throw new Error('Missing Firebase Admin environment variables on Netlify.');
-    }
-
-    const privateKey = rawPrivateKey
-      .replace(/^["']|["']$/g, '')
-      .replace(/\\n/g, '\n');
-
-    initializeApp({
-      credential: cert({
-        projectId,
-        clientEmail,
-        privateKey,
-      }),
-    });
-  }
-
-  return {
-    adminAuth: getAuth(),
-    db: getFirestore(),
-  };
-}
-
-function configureWebPush() {
-  const publicKey = (
-    process.env.VAPID_PUBLIC_KEY ||
-    process.env.VITE_VAPID_PUBLIC_KEY ||
-    ''
-  ).trim();
-  const privateKey = (process.env.VAPID_PRIVATE_KEY || '').trim();
-  const subject = (process.env.VAPID_SUBJECT || 'mailto:support@sketchstartup.app').trim();
-
-  if (!publicKey || !privateKey) {
-    throw new Error('Missing VAPID keys on Netlify.');
-  }
-
-  webpush.setVapidDetails(subject, publicKey, privateKey);
-}
-
 function jsonResponse(statusCode, body) {
   return {
     statusCode,
@@ -63,7 +9,7 @@ function jsonResponse(statusCode, body) {
   };
 }
 
-export async function handler(event) {
+exports.handler = async (event) => {
   if (event.httpMethod === 'OPTIONS') {
     return { statusCode: 204, body: '' };
   }
@@ -73,6 +19,58 @@ export async function handler(event) {
   }
 
   try {
+    const admin = require('firebase-admin');
+    const webpush = require('web-push');
+
+    // 1. Initialize Firebase Admin
+    if (!admin.apps.length) {
+      const projectId = (process.env.FIREBASE_PROJECT_ID || '').trim();
+      const clientEmail = (process.env.FIREBASE_CLIENT_EMAIL || '').trim();
+      const rawPrivateKey = (process.env.FIREBASE_PRIVATE_KEY || '').trim();
+
+      if (!projectId || !clientEmail || !rawPrivateKey) {
+        return jsonResponse(500, {
+          error:
+            'Netlify par FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL ya FIREBASE_PRIVATE_KEY missing hai.',
+        });
+      }
+
+      const privateKey = rawPrivateKey
+        .replace(/^["']|["'],?$/g, '')
+        .replace(/\\n/g, '\n')
+        .replace(/\r/g, '');
+
+      admin.initializeApp({
+        credential: admin.credential.cert({
+          projectId,
+          clientEmail,
+          privateKey,
+        }),
+      });
+    }
+
+    // 2. Configure VAPID
+    const publicKey = (
+      process.env.VAPID_PUBLIC_KEY ||
+      process.env.VITE_VAPID_PUBLIC_KEY ||
+      ''
+    ).trim();
+    const privateKey = (process.env.VAPID_PRIVATE_KEY || '').trim();
+    let subject = (process.env.VAPID_SUBJECT || 'mailto:support@sketchstartup.app').trim();
+
+    if (!publicKey || !privateKey) {
+      return jsonResponse(500, {
+        error: 'Netlify par VAPID_PUBLIC_KEY ya VAPID_PRIVATE_KEY missing hai.',
+      });
+    }
+
+    if (!subject.startsWith('mailto:') && !subject.startsWith('https://')) {
+      subject = `mailto:${subject}`;
+    }
+
+    webpush.setVapidDetails(subject, publicKey, privateKey);
+
+    // 3. Verify Caller Firebase ID Token
     const authHeader = event.headers.authorization || event.headers.Authorization || '';
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
 
@@ -80,10 +78,7 @@ export async function handler(event) {
       return jsonResponse(401, { error: 'Missing authentication token.' });
     }
 
-    const { adminAuth, db } = getFirebaseServices();
-    configureWebPush();
-
-    const decoded = await adminAuth.verifyIdToken(token);
+    const decoded = await admin.auth().verifyIdToken(token);
     const callerUid = decoded.uid;
 
     const body = JSON.parse(event.body || '{}');
@@ -101,11 +96,13 @@ export async function handler(event) {
 
     const targets = recipientIds.filter((uid) => (isTest ? uid === callerUid : uid !== callerUid));
     if (targets.length === 0) {
-      return jsonResponse(200, { sent: 0, skipped: true });
+      return jsonResponse(200, { ok: true, sent: 0, skipped: true });
     }
 
+    const db = admin.firestore();
     let totalSent = 0;
     let totalCleaned = 0;
+    let lastError = '';
 
     for (const recipientId of targets) {
       const [subsSnap, unreadSnap] = await Promise.all([
@@ -118,7 +115,13 @@ export async function handler(event) {
           .get(),
       ]);
 
-      if (subsSnap.empty) continue;
+      if (subsSnap.empty) {
+        if (isTest) {
+          lastError =
+            'Is device ka subscription Firestore me nahi mila. Disable karke dubara Enable Push Alerts karein.';
+        }
+        continue;
+      }
 
       const badgeCount = Math.max(1, unreadSnap.size);
       const pushPayload = JSON.stringify({
@@ -154,7 +157,8 @@ export async function handler(event) {
               await subDoc.ref.delete().catch(() => {});
               totalCleaned += 1;
             } else {
-              console.error('WebPush delivery error:', err?.statusCode || err?.message);
+              lastError = err?.body || err?.message || `WebPush HTTP ${err?.statusCode || 'error'}`;
+              console.error('WebPush delivery error:', lastError);
             }
           }
         })
@@ -165,9 +169,10 @@ export async function handler(event) {
       ok: true,
       sent: totalSent,
       cleaned: totalCleaned,
+      error: totalSent === 0 ? lastError : '',
     });
   } catch (err) {
     console.error('send-push function error:', err);
     return jsonResponse(500, { error: err?.message || 'Push delivery failed.' });
   }
-}
+};

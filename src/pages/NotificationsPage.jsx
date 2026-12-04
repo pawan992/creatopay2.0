@@ -262,6 +262,8 @@ export default function NotificationsPage() {
 
       if (result?.sent > 0) {
         toast.success('Test notification sent! Check your device bar & app icon badge.');
+      } else if (result?.error) {
+        toast.error(result.error);
       } else {
         toast.info(
           'Push test works on your live Netlify domain after setting VAPID & Firebase Admin keys.'
