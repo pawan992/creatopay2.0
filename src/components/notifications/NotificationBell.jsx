@@ -21,6 +21,7 @@ import {
   NOTIFICATION_TYPES,
   subscribeToUserNotifications,
 } from '../../services/notificationService';
+import { syncAppBadge } from '../../services/pushService';
 
 function formatRelativeTime(timestamp) {
   if (!timestamp) return 'Just now';
@@ -70,11 +71,23 @@ export default function NotificationBell() {
   useEffect(() => {
     if (!user?.uid) {
       setNotifications([]);
+      syncAppBadge(0);
       return;
     }
-    const unsubscribe = subscribeToUserNotifications(user.uid, setNotifications, 25);
+    const unsubscribe = subscribeToUserNotifications(user.uid, setNotifications, 30);
     return () => unsubscribe();
   }, [user?.uid]);
+
+  const unreadCount = notifications.filter((n) => !n.read).length;
+
+  // Keep installed PWA App Icon Badge in sync with live unread count
+  useEffect(() => {
+    if (!user?.uid) {
+      syncAppBadge(0);
+      return;
+    }
+    syncAppBadge(unreadCount);
+  }, [user?.uid, unreadCount]);
 
   useEffect(() => {
     const handleOutsideClick = (event) => {
@@ -88,7 +101,6 @@ export default function NotificationBell() {
 
   if (!user) return null;
 
-  const unreadCount = notifications.filter((n) => !n.read).length;
   const recentItems = notifications.slice(0, 6);
 
   const handleOpenNotification = async (item) => {
@@ -191,7 +203,7 @@ export default function NotificationBell() {
               onClick={() => setOpen(false)}
               className="text-xs font-semibold text-accent-violet hover:text-accent-gold"
             >
-              View All Notifications
+              View All &amp; Push Settings
             </Link>
           </div>
         </div>

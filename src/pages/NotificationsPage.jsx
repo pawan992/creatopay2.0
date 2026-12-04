@@ -3,14 +3,19 @@ import { useNavigate } from 'react-router-dom';
 import {
   Award,
   Bell,
+  BellOff,
+  BellRing,
   Briefcase,
   Check,
   CheckCheck,
   CheckCircle2,
   Crown,
   Heart,
+  Loader2,
   MessageSquare,
   Reply,
+  Send,
+  Smartphone,
   Trash2,
   Trophy,
   UserPlus,
@@ -25,6 +30,14 @@ import {
   NOTIFICATION_TYPES,
   subscribeToUserNotifications,
 } from '../services/notificationService';
+import {
+  getPushSubscriptionStatus,
+  isIosBrowserNotStandalone,
+  subscribeToPushNotifications,
+  syncAppBadge,
+  triggerBackgroundPush,
+  unsubscribeFromPushNotifications,
+} from '../services/pushService';
 import usePageMeta from '../hooks/usePageMeta';
 import LoadingSpinner from '../components/common/LoadingSpinner';
 import EmptyState from '../components/common/EmptyState';
@@ -112,7 +125,8 @@ function getNotificationBadge(type) {
 export default function NotificationsPage() {
   usePageMeta({
     title: 'Notifications',
-    description: 'View your SketchStartup followers, replies, votes, certificates, and challenge alerts.',
+    description:
+      'View your SketchStartup followers, replies, votes, certificates, and manage device push notifications.',
     noIndex: true,
   });
 
@@ -124,6 +138,16 @@ export default function NotificationsPage() {
   const [loading, setLoading] = useState(true);
   const [activeFilter, setActiveFilter] = useState('all');
   const [markingAll, setMarkingAll] = useState(false);
+
+  // Device Push Notifications & App Icon Badge state
+  const [pushStatus, setPushStatus] = useState({
+    supported: true,
+    permission: 'default',
+    subscribed: false,
+  });
+  const [pushBusy, setPushBusy] = useState(false);
+  const [sendingTest, setSendingTest] = useState(false);
+  const needsIosInstall = isIosBrowserNotStandalone();
 
   useEffect(() => {
     if (!user?.uid) return;
@@ -139,10 +163,24 @@ export default function NotificationsPage() {
     return () => unsubscribe();
   }, [user?.uid]);
 
+  useEffect(() => {
+    let active = true;
+    getPushSubscriptionStatus().then((status) => {
+      if (active) setPushStatus(status);
+    });
+    return () => {
+      active = false;
+    };
+  }, [user?.uid]);
+
   const unreadCount = useMemo(
     () => notifications.filter((n) => !n.read).length,
     [notifications]
   );
+
+  useEffect(() => {
+    syncAppBadge(unreadCount);
+  }, [unreadCount]);
 
   const filteredNotifications = useMemo(() => {
     switch (activeFilter) {
@@ -175,6 +213,66 @@ export default function NotificationsPage() {
         return notifications;
     }
   }, [notifications, activeFilter]);
+
+  const handleEnablePush = async () => {
+    if (!user?.uid) return;
+    setPushBusy(true);
+    try {
+      await subscribeToPushNotifications(user.uid);
+      const next = await getPushSubscriptionStatus();
+      setPushStatus(next);
+      toast.success('Push alerts & app icon badge enabled on this device!');
+    } catch (err) {
+      toast.error(err?.message || 'Could not enable push notifications.');
+      const next = await getPushSubscriptionStatus();
+      setPushStatus(next);
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleDisablePush = async () => {
+    if (!user?.uid) return;
+    setPushBusy(true);
+    try {
+      await unsubscribeFromPushNotifications(user.uid);
+      const next = await getPushSubscriptionStatus();
+      setPushStatus(next);
+      toast.info('Push alerts turned off for this device.');
+    } catch (err) {
+      toast.error(err?.message || 'Could not disable push notifications.');
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleSendTestPush = async () => {
+    if (!user?.uid) return;
+    setSendingTest(true);
+    try {
+      const result = await triggerBackgroundPush({
+        recipientId: user.uid,
+        title: 'SketchStartup Push Active!',
+        message:
+          'You will now get instant alerts and app icon badges for follows, comments, and challenge wins.',
+        link: '/notifications',
+        tag: 'sketchstartup-test',
+        isTest: true,
+      });
+
+      if (result?.sent > 0) {
+        toast.success('Test notification sent! Check your device bar & app icon badge.');
+      } else {
+        toast.info(
+          'Push test works on your live Netlify domain after setting VAPID & Firebase Admin keys.'
+        );
+      }
+    } catch {
+      toast.error('Could not reach the push server.');
+    } finally {
+      setSendingTest(false);
+    }
+  };
 
   const handleMarkAllRead = async () => {
     if (unreadCount === 0) return;
@@ -219,7 +317,7 @@ export default function NotificationsPage() {
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-12 sm:px-6 lg:px-8">
-      <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-widest text-accent-violet">
             <Bell className="h-3.5 w-3.5" />
@@ -245,6 +343,114 @@ export default function NotificationsPage() {
             {markingAll ? 'Updating...' : `Mark All Read (${unreadCount})`}
           </button>
         )}
+      </div>
+
+      {/* Device Push Notifications & App Icon Badge Control Card */}
+      <div className="glass-panel mb-8 border-accent-violet/35 p-4 sm:p-5">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+          <div className="flex items-start gap-3">
+            <span
+              className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ring-1 ${
+                pushStatus.subscribed
+                  ? 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/40'
+                  : 'bg-accent-violet/20 text-accent-violet ring-accent-violet/40'
+              }`}
+            >
+              {pushStatus.subscribed ? (
+                <BellRing className="h-5 w-5" />
+              ) : (
+                <Smartphone className="h-5 w-5" />
+              )}
+            </span>
+
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm font-bold text-white">
+                  Instant Push Alerts &amp; App Icon Badge
+                </h2>
+                {pushStatus.subscribed && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300">
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+                    Active on this device
+                  </span>
+                )}
+              </div>
+
+              {needsIosInstall ? (
+                <p className="mt-1 text-xs leading-relaxed text-amber-300">
+                  On iPhone/iPad, tap <strong>Share &rarr; Add to Home Screen</strong> first, then
+                  open the installed SketchStartup app to enable push alerts &amp; icon badges.
+                </p>
+              ) : !pushStatus.supported ? (
+                <p className="mt-1 text-xs text-ink-muted">
+                  Background push alerts are not supported in this browser. Try Chrome, Edge, or the
+                  installed app.
+                </p>
+              ) : pushStatus.permission === 'denied' ? (
+                <p className="mt-1 text-xs text-rose-300">
+                  Notifications are blocked in your browser settings. Allow notifications for this
+                  site and refresh to enable them.
+                </p>
+              ) : (
+                <p className="mt-1 text-xs text-ink-secondary">
+                  Get lock-screen alerts &amp; app icon badges for follows, comments, replies, and
+                  challenge wins — even when the app is closed.
+                </p>
+              )}
+            </div>
+          </div>
+
+          {!needsIosInstall && pushStatus.supported && pushStatus.permission !== 'denied' && (
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {pushStatus.subscribed ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={sendingTest || pushBusy}
+                    onClick={handleSendTestPush}
+                    className="btn-secondary py-2 text-xs"
+                  >
+                    {sendingTest ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Send className="h-3.5 w-3.5 text-accent-gold" />
+                    )}
+                    {sendingTest ? 'Sending...' : 'Test Alert'}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={pushBusy}
+                    onClick={handleDisablePush}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/35 bg-rose-500/10 px-4 py-2 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-50"
+                  >
+                    <BellOff className="h-3.5 w-3.5" />
+                    Disable
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  disabled={pushBusy}
+                  onClick={handleEnablePush}
+                  className="btn-primary py-2 text-xs"
+                >
+                  {pushBusy ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      Enabling...
+                    </>
+                  ) : (
+                    <>
+                      <BellRing className="h-3.5 w-3.5" />
+                      Enable Push Alerts
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Filter Pills */}

@@ -1,11 +1,13 @@
-const CACHE_NAME = 'sketchstartup-shell-v1';
-const SHELL_ASSETS = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg'];
+const CACHE_NAME = 'sketchstartup-v5-shell';
+const SHELL_ASSETS = ['/', '/index.html', '/icon.svg', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS)).catch(() => {})
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => cache.addAll(SHELL_ASSETS).catch(() => {}))
+      .then(() => self.skipWaiting())
   );
-  self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
@@ -15,57 +17,106 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)))
       )
+      .then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
+// Network-first strategy for navigation; skip API & third-party requests
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-
-  // Never intercept Firebase, Google Auth, or Cloudinary requests
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/__')) return;
+  if (url.pathname.startsWith('/.netlify/')) return;
 
-  // SPA Navigation: Network-first, fallback to cached index.html when offline
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response && response.status === 200) {
-            const clone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', clone));
-          }
-          return response;
-        })
-        .catch(() => caches.match('/index.html'))
+      fetch(request).catch(() => caches.match('/index.html'))
     );
-    return;
+  }
+});
+
+// Background Push Notification + App Icon Badge Update
+self.addEventListener('push', (event) => {
+  let payload = {
+    title: 'SketchStartup',
+    body: 'You have a new community update!',
+    link: '/notifications',
+    badgeCount: 1,
+    tag: 'sketchstartup-alert',
+  };
+
+  if (event.data) {
+    try {
+      const parsed = event.data.json();
+      payload = { ...payload, ...parsed };
+    } catch {
+      payload.body = event.data.text() || payload.body;
+    }
   }
 
-  // Same-origin static assets (JS/CSS/SVG/fonts): Stale-while-revalidate
-  if (
-    url.pathname.startsWith('/assets/') ||
-    url.pathname.endsWith('.svg') ||
-    url.pathname.endsWith('.png') ||
-    url.pathname.endsWith('.webmanifest')
-  ) {
-    event.respondWith(
-      caches.match(request).then((cached) => {
-        const networkFetch = fetch(request)
-          .then((response) => {
-            if (response && response.status === 200) {
-              const clone = response.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
-            }
-            return response;
-          })
-          .catch(() => cached);
+  const unreadCount = Number(payload.badgeCount);
 
-        return cached || networkFetch;
-      })
-    );
+  event.waitUntil(
+    (async () => {
+      // Update installed PWA App Icon Badge even when app is closed
+      if (self.navigator && typeof self.navigator.setAppBadge === 'function') {
+        try {
+          if (Number.isFinite(unreadCount) && unreadCount > 0) {
+            await self.navigator.setAppBadge(unreadCount);
+          } else {
+            await self.navigator.setAppBadge();
+          }
+        } catch {
+          // Ignore unsupported OS/launcher badge errors
+        }
+      }
+
+      await self.registration.showNotification(payload.title || 'SketchStartup', {
+        body: payload.body || 'Tap to view on SketchStartup.',
+        icon: '/icon.svg',
+        badge: '/icon.svg',
+        tag: payload.tag || 'sketchstartup-alert',
+        renotify: true,
+        vibrate: [120, 60, 120],
+        data: {
+          link: payload.link || '/notifications',
+        },
+      });
+    })()
+  );
+});
+
+// Open exact deep link when user taps the notification
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+
+  const targetPath = event.notification.data?.link || '/notifications';
+  const targetUrl = new URL(targetPath, self.location.origin).href;
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+      for (const client of windowClients) {
+        if (client.url.startsWith(self.location.origin) && 'focus' in client) {
+          return client.focus().then(() => {
+            if ('navigate' in client) {
+              return client.navigate(targetUrl).catch(() => {});
+            }
+            return undefined;
+          });
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+      return undefined;
+    })
+  );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data?.type === 'SKIP_WAITING') {
+    self.skipWaiting();
   }
 });

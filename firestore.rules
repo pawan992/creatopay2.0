@@ -451,5 +451,27 @@ service cloud.firestore {
           && followId == request.auth.uid + '_' + resource.data.followingId
         );
     }
+
+     // 16. DEVICE PUSH SUBSCRIPTIONS (Private per user — readable only by owner & server)
+    match /pushSubscriptions/{subId} {
+      allow read: if isSignedIn()
+        && (resource == null
+            ? subId.matches('^' + request.auth.uid + '_.*')
+            : resource.data.userId == request.auth.uid);
+
+      allow create, update: if isNotDisabled()
+        && request.resource.data.userId == request.auth.uid
+        && subId.matches('^' + request.auth.uid + '_.*')
+        && request.resource.data.endpoint is string
+        && request.resource.data.endpoint.matches('^https://.*')
+        && request.resource.data.keys is map
+        && request.resource.data.keys.p256dh is string
+        && request.resource.data.keys.auth is string;
+
+      allow delete: if isSignedIn()
+        && (resource.data.userId == request.auth.uid || isAdmin());
+    }
+
   }
 }
+

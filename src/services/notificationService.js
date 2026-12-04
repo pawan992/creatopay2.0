@@ -14,6 +14,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { auth, db } from '../config/firebase';
+import { triggerBackgroundPush } from './pushService';
 
 const notificationsCol = collection(db, 'notifications');
 
@@ -54,17 +55,30 @@ export async function createNotification({
     return null;
   }
 
+  const cleanTitle = String(title).slice(0, 120);
+  const cleanMessage = String(message).slice(0, 300);
+  const cleanLink = String(link || '/').slice(0, 200);
+
   const docRef = await addDoc(notificationsCol, {
     recipientId,
     actorId: resolvedActorId,
     actorName: String(actorName || 'SketchStartup').slice(0, 60),
     type,
-    title: String(title).slice(0, 120),
-    message: String(message).slice(0, 300),
-    link: String(link || '/').slice(0, 200),
+    title: cleanTitle,
+    message: cleanMessage,
+    link: cleanLink,
     read: false,
     createdAt: serverTimestamp(),
   });
+
+  // Fire-and-forget background push + icon badge update via Netlify Function
+  triggerBackgroundPush({
+    recipientId,
+    title: cleanTitle,
+    message: cleanMessage,
+    link: cleanLink,
+    tag: `sketchstartup-${type}`,
+  }).catch(() => {});
 
   return docRef.id;
 }
@@ -105,6 +119,8 @@ export async function broadcastChallengeNotification({
 
   if (recipientIds.length === 0) return;
 
+  const link = `/challenges/${challengeId}`;
+
   for (let i = 0; i < recipientIds.length; i += 400) {
     const batch = writeBatch(db);
     recipientIds.slice(i, i + 400).forEach((recipientId) => {
@@ -116,12 +132,23 @@ export async function broadcastChallengeNotification({
         type: NOTIFICATION_TYPES.CHALLENGE_UPDATE,
         title,
         message,
-        link: `/challenges/${challengeId}`,
+        link,
         read: false,
         createdAt: serverTimestamp(),
       });
     });
     await batch.commit();
+  }
+
+  // Trigger background push in batches of 100 recipients
+  for (let i = 0; i < recipientIds.length; i += 100) {
+    triggerBackgroundPush({
+      recipientIds: recipientIds.slice(i, i + 100),
+      title,
+      message,
+      link,
+      tag: `challenge-${challengeId}`,
+    }).catch(() => {});
   }
 }
 
