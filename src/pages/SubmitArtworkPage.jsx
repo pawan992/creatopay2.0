@@ -29,6 +29,7 @@ import { parseProcessVideoUrl } from '../utils/processVideo';
 import usePageMeta from '../hooks/usePageMeta';
 import ImageUploader from '../components/artwork/ImageUploader';
 import CosmicCanvas3D from '../components/visuals/CosmicCanvas3D';
+import { awardUserXp } from '../services/gamificationService';
 
 export default function SubmitArtworkPage() {
   usePageMeta({
@@ -214,6 +215,7 @@ export default function SubmitArtworkPage() {
       });
 
       setSubmittedArtworkId(created.id);
+      awardUserXp(user.uid, 'ARTWORK_SUBMIT').catch(() => {});
       toast.success('Artwork submitted! It is now pending moderator approval.');
     } catch (err) {
       console.error('Submission failed:', err);

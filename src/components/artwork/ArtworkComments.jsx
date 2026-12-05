@@ -20,6 +20,7 @@ import {
   getArtworkComments,
 } from '../../services/commentService';
 import { submitCommentReport } from '../../services/reportService';
+import { awardUserXp } from '../../services/gamificationService';
 import { getAvatarUrl } from '../../utils/cloudinaryOptimize';
 
 const QUICK_CRITIQUE_CHIPS = [
@@ -141,7 +142,8 @@ export default function ArtworkComments({ artwork }) {
       });
       setComments((prev) => [created, ...prev]);
       setText('');
-      toast.success('Comment posted!');
+      awardUserXp(user.uid, 'COMMENT').catch(() => {});
+      toast.success('Comment posted! (+10 XP)');
     } catch (err) {
       toast.error(err?.message || 'Could not post comment.');
     } finally {
@@ -181,7 +183,8 @@ export default function ArtworkComments({ artwork }) {
       setComments((prev) => [...prev, created]);
       setReplyTarget(null);
       setReplyText('');
-      toast.success('Reply posted!');
+      awardUserXp(user.uid, 'COMMENT').catch(() => {});
+      toast.success('Reply posted! (+10 XP)');
     } catch (err) {
       toast.error(err?.message || 'Could not post reply.');
     } finally {

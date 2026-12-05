@@ -27,6 +27,7 @@ const SignupPage = lazy(() => import('./pages/SignupPage'));
 const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage'));
 const AdminDashboardPage = lazy(() => import('./pages/AdminDashboardPage'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
+const ArtArenaPage = lazy(() => import('./pages/ArtArenaPage'));
 
 function PublicHandleRoute() {
   const { handle } = useParams();
@@ -47,6 +48,7 @@ export default function App() {
                 <Route path="/" element={<HomePage />} />
                 <Route path="/explore" element={<ExploreArtPage />} />
                 <Route path="/gallery-3d" element={<VirtualGallery3DPage />} />
+                <Route path="/arena" element={<ArtArenaPage />} />
                 <Route path="/artwork/:artworkId" element={<ArtworkDetailsPage />} />
                 <Route path="/challenges" element={<ChallengesPage />} />
                 <Route path="/challenges/:challengeId" element={<ChallengeDetailsPage />} />

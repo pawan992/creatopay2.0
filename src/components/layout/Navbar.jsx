@@ -10,6 +10,7 @@ import {
   Menu,
   Search,
   Shield,
+  Swords,
   Upload,
   User,
   X,
@@ -23,6 +24,7 @@ const navLinks = [
   { to: '/', label: 'Home' },
   { to: '/challenges', label: 'Challenges' },
   { to: '/explore', label: 'Explore Art' },
+  { to: '/arena', label: 'Arena', isArena: true },
   { to: '/gallery-3d', label: '3D Museum', is3D: true },
   { to: '/submit', label: 'Submit Artwork' },
 ];
@@ -81,6 +83,7 @@ export default function Navbar() {
             <NavLink key={item.to} to={item.to} end={item.to === '/'} className={linkClass}>
               {({ isActive }) => (
                 <>
+                  {item.isArena && <Swords className="h-3.5 w-3.5 text-accent-violet" />}
                   {item.is3D && <Box className="h-3.5 w-3.5 text-accent-gold" />}
                   <span>{item.label}</span>
                   {isActive && (
@@ -196,6 +199,14 @@ export default function Navbar() {
         {/* Mobile Right Controls */}
         <div className="flex items-center gap-1.5 lg:hidden">
           <Link
+            to="/arena"
+            className="rounded-full p-2 text-accent-violet hover:bg-white/5"
+            aria-label="Art Arena 1v1"
+            title="Art Arena"
+          >
+            <Swords className="h-4 w-4" />
+          </Link>
+          <Link
             to="/gallery-3d"
             className="rounded-full p-2 text-accent-gold hover:bg-white/5"
             aria-label="3D Virtual Museum"
@@ -240,6 +251,7 @@ export default function Navbar() {
                     }`
                   }
                 >
+                  {item.isArena && <Swords className="h-4 w-4 text-accent-violet" />}
                   {item.is3D && <Box className="h-4 w-4 text-accent-gold" />}
                   {item.to === '/submit' && <Upload className="h-4 w-4 text-accent-violet" />}
                   {item.label}

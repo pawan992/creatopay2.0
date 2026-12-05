@@ -24,7 +24,6 @@ import {
   Palette,
   Trash2,
   Upload,
-  User,
   Users,
   X,
 } from 'lucide-react';
@@ -66,6 +65,7 @@ import ConfirmationModal from '../components/common/ConfirmationModal';
 import LoadingSpinner from '../components/common/LoadingSpinner';
 import EmptyState from '../components/common/EmptyState';
 import ErrorMessage from '../components/common/ErrorMessage';
+import CreatorXpCard from '../components/artist/CreatorXpCard';
 
 function formatJoinedDate(timestamp) {
   if (!timestamp) return 'Member';
@@ -140,6 +140,7 @@ export default function ArtistProfilePage({ handleParam = null }) {
   const [supportNote, setSupportNote] = useState('');
   const [avatarFile, setAvatarFile] = useState(null);
   const [avatarPreview, setAvatarPreview] = useState('');
+  const [avatarLoadFailed, setAvatarLoadFailed] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
   const [editError, setEditError] = useState('');
   const avatarInputRef = useRef(null);
@@ -226,6 +227,12 @@ export default function ArtistProfilePage({ handleParam = null }) {
     setAvatarPreview(url);
     return () => URL.revokeObjectURL(url);
   }, [avatarFile]);
+
+  const displayedAvatar = avatarPreview || getAvatarUrl(artist?.photoURL, 240);
+
+  useEffect(() => {
+    setAvatarLoadFailed(false);
+  }, [displayedAvatar]);
 
   const approvedArtworks = useMemo(
     () => artworks.filter((a) => a.status === ARTWORK_STATUS.APPROVED),
@@ -512,7 +519,13 @@ export default function ArtistProfilePage({ handleParam = null }) {
     );
   }
 
-  const displayedAvatar = avatarPreview || getAvatarUrl(artist.photoURL, 240);
+  const showAvatarImage = Boolean(displayedAvatar && !avatarLoadFailed);
+  const artistInitial =
+    String((editing ? displayName : artist.displayName) || artist.username || 'A')
+      .trim()
+      .charAt(0)
+      .toUpperCase() || 'A';
+
   const followerCount = Number(artist.followerCount || 0);
   const followingCount = Number(artist.followingCount || 0);
   const hasTipJar = Boolean(artist.upiId || artist.supportUrl);
@@ -555,15 +568,16 @@ export default function ArtistProfilePage({ handleParam = null }) {
             <div className="flex flex-col gap-6 sm:flex-row sm:items-center">
               <div className="relative h-24 w-24 shrink-0">
                 <div className="h-24 w-24 overflow-hidden rounded-full border-2 border-accent-violet/60 bg-surface-elevated">
-                  {displayedAvatar ? (
+                  {showAvatarImage ? (
                     <img
                       src={displayedAvatar}
                       alt="Profile preview"
+                      onError={() => setAvatarLoadFailed(true)}
                       className="h-full w-full object-cover"
                     />
                   ) : (
-                    <div className="flex h-full w-full items-center justify-center text-ink-muted">
-                      <User className="h-10 w-10" />
+                    <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#7C3AED] via-[#A855F7] to-[#EC4899] font-display text-4xl font-extrabold text-white select-none">
+                      {artistInitial}
                     </div>
                   )}
                 </div>
@@ -911,18 +925,22 @@ export default function ArtistProfilePage({ handleParam = null }) {
         ) : (
           <div className="relative space-y-6">
             <div className="flex flex-col items-start gap-6 sm:flex-row sm:items-center">
-              {/* Glowing Gradient Ring Avatar */}
+              {/* Glowing Gradient Ring Avatar (with First-Letter Fallback Logo) */}
               <div className="shrink-0 rounded-full bg-gradient-to-tr from-[#7C3AED] via-[#D946EF] to-[#F5C451] p-[3px] shadow-glow">
                 <div className="h-24 w-24 overflow-hidden rounded-full bg-canvas p-0.5">
-                  {displayedAvatar ? (
+                  {showAvatarImage ? (
                     <img
                       src={displayedAvatar}
                       alt={artist.displayName}
+                      onError={() => setAvatarLoadFailed(true)}
                       className="h-full w-full rounded-full object-cover"
                     />
                   ) : (
-                    <div className="flex h-full w-full items-center justify-center rounded-full bg-surface-elevated text-ink-muted">
-                      <User className="h-10 w-10" />
+                    <div
+                      aria-label={artist.displayName || 'Artist'}
+                      className="flex h-full w-full items-center justify-center rounded-full bg-gradient-to-br from-[#7C3AED] via-[#A855F7] to-[#EC4899] font-display text-4xl font-extrabold text-white select-none"
+                    >
+                      {artistInitial}
                     </div>
                   )}
                 </div>
@@ -1114,6 +1132,25 @@ export default function ArtistProfilePage({ handleParam = null }) {
           </div>
         )}
       </section>
+
+      {/* Creator XP Level & Daily Flame Streak Card */}
+      <CreatorXpCard
+        artist={{ ...artist, uid: artist.uid || resolvedUid }}
+        isOwnProfile={isOwnProfile}
+        onXpUpdated={(res) => {
+          setArtist((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  xp: res.xp,
+                  streakCount: res.streakCount,
+                  longestStreak: res.longestStreak,
+                  lastActiveDate: res.lastActiveDate,
+                }
+              : prev
+          );
+        }}
+      />
 
       {/* Portfolio Navigation Tabs */}
       <div className="mt-10 flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-4">

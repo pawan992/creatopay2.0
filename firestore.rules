@@ -32,7 +32,7 @@ service cloud.firestore {
       allow list, create, update, delete: if false;
     }
 
-    // 2. USERS COLLECTION
+    // 2. USERS COLLECTION (Includes V6 Batch 2: Daily Streak & Creator XP)
     match /users/{uid} {
       allow read: if true;
 
@@ -135,6 +135,29 @@ service cloud.firestore {
               )
             )
           )
+        )
+        || (
+          // V6 Batch 2: Owner Daily Streak & Creator XP update
+          isOwner(uid)
+          && isNotDisabled()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'xp',
+            'streakCount',
+            'longestStreak',
+            'lastActiveDate'
+          ])
+          && request.resource.data.xp is int
+          && request.resource.data.xp >= 0
+          && (
+            (!('xp' in resource.data) && request.resource.data.xp <= 50)
+            || ('xp' in resource.data && request.resource.data.xp >= resource.data.xp && request.resource.data.xp <= resource.data.xp + 50)
+          )
+          && request.resource.data.streakCount is int
+          && request.resource.data.streakCount >= 1
+          && request.resource.data.longestStreak is int
+          && request.resource.data.longestStreak >= request.resource.data.streakCount
+          && request.resource.data.lastActiveDate is string
+          && request.resource.data.lastActiveDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         );
 
       allow delete: if false;
@@ -155,7 +178,7 @@ service cloud.firestore {
         && (resource.data.uid == request.auth.uid || isAdmin());
     }
 
-    // 4. ARTWORKS COLLECTION
+    // 4. ARTWORKS COLLECTION (Includes V6 Art Arena win/match counters)
     match /artworks/{artworkId} {
       allow read: if resource.data.status == 'approved'
         || isAdmin()
@@ -222,6 +245,33 @@ service cloud.firestore {
           && (
             (!('viewCount' in resource.data) && request.resource.data.viewCount == 1)
             || ('viewCount' in resource.data && request.resource.data.viewCount == resource.data.viewCount + 1)
+          )
+        )
+        || (
+          // V6: Art Arena winner increment (+1 arenaWins & +1 arenaMatches)
+          isNotDisabled()
+          && resource.data.status == 'approved'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['arenaWins', 'arenaMatches'])
+          && request.resource.data.arenaWins is int
+          && request.resource.data.arenaMatches is int
+          && (
+            (!('arenaWins' in resource.data) && request.resource.data.arenaWins == 1)
+            || ('arenaWins' in resource.data && request.resource.data.arenaWins == resource.data.arenaWins + 1)
+          )
+          && (
+            (!('arenaMatches' in resource.data) && request.resource.data.arenaMatches == 1)
+            || ('arenaMatches' in resource.data && request.resource.data.arenaMatches == resource.data.arenaMatches + 1)
+          )
+        )
+        || (
+          // V6: Art Arena opponent increment (+1 arenaMatches)
+          isNotDisabled()
+          && resource.data.status == 'approved'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['arenaMatches'])
+          && request.resource.data.arenaMatches is int
+          && (
+            (!('arenaMatches' in resource.data) && request.resource.data.arenaMatches == 1)
+            || ('arenaMatches' in resource.data && request.resource.data.arenaMatches == resource.data.arenaMatches + 1)
           )
         );
 
@@ -452,7 +502,7 @@ service cloud.firestore {
         );
     }
 
-     // 16. DEVICE PUSH SUBSCRIPTIONS (Private per user — readable only by owner & server)
+    // 16. DEVICE PUSH SUBSCRIPTIONS
     match /pushSubscriptions/{subId} {
       allow read: if isSignedIn()
         && (resource == null
@@ -472,6 +522,29 @@ service cloud.firestore {
         && (resource.data.userId == request.auth.uid || isAdmin());
     }
 
+    // 17. VISUAL CRITIQUE PINS (On-Canvas Artwork Pin Comments)
+    match /critiquePins/{pinId} {
+      allow read: if true;
+
+      allow create: if isNotDisabled()
+        && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.artworkId is string
+        && exists(/databases/$(database)/documents/artworks/$(request.resource.data.artworkId))
+        && get(/databases/$(database)/documents/artworks/$(request.resource.data.artworkId)).data.status == 'approved'
+        && request.resource.data.x is number
+        && request.resource.data.x >= 0
+        && request.resource.data.x <= 100
+        && request.resource.data.y is number
+        && request.resource.data.y >= 0
+        && request.resource.data.y <= 100
+        && request.resource.data.note is string
+        && request.resource.data.note.size() >= 3
+        && request.resource.data.note.size() <= 240;
+
+      allow update: if false;
+
+      allow delete: if isOwner(resource.data.authorId) || isAdmin();
+    }
+
   }
 }
-

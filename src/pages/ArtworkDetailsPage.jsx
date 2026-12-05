@@ -32,6 +32,7 @@ import { submitArtworkReport } from '../services/reportService';
 import { getAvatarUrl, getDetailUrl, getThumbnailUrl } from '../utils/cloudinaryOptimize';
 import { ARTWORK_STATUS } from '../constants/appConfig';
 import usePageMeta from '../hooks/usePageMeta';
+import VisualCritiqueCanvas from '../components/artwork/VisualCritiqueCanvas';
 import VoteButton from '../components/artwork/VoteButton';
 import SaveButton from '../components/artwork/SaveButton';
 import ShareCardModal from '../components/artwork/ShareCardModal';
@@ -247,50 +248,87 @@ export default function ArtworkDetailsPage() {
       )}
 
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-        {/* Left Column: Main Artwork Viewer + Process Reel + Interactive WIP Comparison */}
+        {/* Left Column: Main Artwork Viewer + Visual Critique Pins + Process Reel + WIP Comparison */}
         <div className="space-y-6 lg:col-span-7">
-          <div className="group relative overflow-hidden rounded-2xl border border-white/10 bg-surface shadow-glass">
-            <img
-              src={detailImageSrc}
-              alt={artwork.title}
-              decoding="async"
-              onClick={() =>
-                setLightboxMedia({
-                  imageUrl: artwork.imageUrl,
-                  title: artwork.title,
-                })
-              }
-              className="max-h-[75vh] w-full cursor-zoom-in bg-canvas object-contain"
-            />
+          {isPublic ? (
+            <div className="space-y-3">
+              <VisualCritiqueCanvas
+                artwork={artwork}
+                imageSrc={detailImageSrc}
+                alt={artwork.title}
+              />
 
-            {/* Floating Quick Viewer Controls */}
-            <div className="absolute bottom-3 right-3 flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setWallPreviewOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-full border border-accent-gold/45 bg-[#0A0814]/85 px-3.5 py-2 text-xs font-semibold text-accent-gold backdrop-blur-md transition hover:border-accent-gold hover:bg-accent-gold/20"
-                aria-label="Preview framed on wall"
-              >
-                <Frame className="h-3.5 w-3.5" />
-                View on Wall
-              </button>
+              {/* Quick Viewer Controls (kept below canvas so they never block critique pins) */}
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setWallPreviewOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-accent-gold/45 bg-[#0A0814]/85 px-3.5 py-2 text-xs font-semibold text-accent-gold backdrop-blur-md transition hover:border-accent-gold hover:bg-accent-gold/20"
+                  aria-label="Preview framed on wall"
+                >
+                  <Frame className="h-3.5 w-3.5" />
+                  View on Wall
+                </button>
 
-              <button
-                type="button"
+                <button
+                  type="button"
+                  onClick={() =>
+                    setLightboxMedia({
+                      imageUrl: artwork.imageUrl,
+                      title: artwork.title,
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-[#0A0814]/85 px-3.5 py-2 text-xs font-semibold text-white backdrop-blur-md transition hover:border-accent-violet hover:text-accent-violet"
+                  aria-label="Inspect full-screen HD zoom"
+                >
+                  <Maximize2 className="h-3.5 w-3.5" />
+                  Zoom HD
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="group relative overflow-hidden rounded-2xl border border-white/10 bg-surface shadow-glass">
+              <img
+                src={detailImageSrc}
+                alt={artwork.title}
+                decoding="async"
                 onClick={() =>
                   setLightboxMedia({
                     imageUrl: artwork.imageUrl,
                     title: artwork.title,
                   })
                 }
-                className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-[#0A0814]/85 px-3.5 py-2 text-xs font-semibold text-white backdrop-blur-md transition hover:border-accent-violet hover:text-accent-violet"
-                aria-label="Inspect full-screen HD zoom"
-              >
-                <Maximize2 className="h-3.5 w-3.5" />
-                Zoom HD
-              </button>
+                className="max-h-[75vh] w-full cursor-zoom-in bg-canvas object-contain"
+              />
+
+              <div className="absolute bottom-3 right-3 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setWallPreviewOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-accent-gold/45 bg-[#0A0814]/85 px-3.5 py-2 text-xs font-semibold text-accent-gold backdrop-blur-md transition hover:border-accent-gold hover:bg-accent-gold/20"
+                  aria-label="Preview framed on wall"
+                >
+                  <Frame className="h-3.5 w-3.5" />
+                  View on Wall
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setLightboxMedia({
+                      imageUrl: artwork.imageUrl,
+                      title: artwork.title,
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-[#0A0814]/85 px-3.5 py-2 text-xs font-semibold text-white backdrop-blur-md transition hover:border-accent-violet hover:text-accent-violet"
+                  aria-label="Inspect full-screen HD zoom"
+                >
+                  <Maximize2 className="h-3.5 w-3.5" />
+                  Zoom HD
+                </button>
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Lazy Process Reel / Timelapse Player */}
           {artwork.processVideoUrl && (
