@@ -9,12 +9,11 @@ import { awardUserXp } from '../../services/gamificationService';
 export default function VoteButton({
   artworkId,
   initialVoteCount = 0,
-  artworkTitle = '',
-  artistId = '',
+  disabled = false,
   onVoteChange,
   size = 'md',
 }) {
-  const { user, userProfile } = useAuth();
+  const { user } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
   const location = useLocation();
@@ -59,7 +58,7 @@ export default function VoteButton({
   }, [user?.uid, artworkId]);
 
   const handleToggleVote = async () => {
-    if (!artworkId || busy) return;
+    if (!artworkId || busy || disabled) return;
 
     if (!user) {
       toast.info('Please log in to vote for artworks.');
@@ -69,13 +68,7 @@ export default function VoteButton({
 
     setBusy(true);
     try {
-      const result = await toggleArtworkVote({
-        artworkId,
-        userId: user.uid,
-        voterName: userProfile?.displayName || user.displayName || 'An artist',
-        artworkTitle,
-        artistId,
-      });
+      const result = await toggleArtworkVote(artworkId);
 
       const nextVoted = Boolean(result?.voted);
       const nextCount =
@@ -112,9 +105,9 @@ export default function VoteButton({
   return (
     <button
       type="button"
-      disabled={busy || checking}
+      disabled={disabled || busy || checking}
       onClick={handleToggleVote}
-      className={`inline-flex items-center justify-center rounded-full font-semibold transition-all duration-200 disabled:opacity-60 ${sizeClasses} ${
+      className={`inline-flex items-center justify-center rounded-full font-semibold transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-60 ${sizeClasses} ${
         voted
           ? 'border border-accent-violet/60 bg-accent-violet/20 text-white shadow-glow'
           : 'border border-white/15 bg-white/5 text-ink-secondary hover:border-accent-violet/50 hover:bg-white/10 hover:text-white'
