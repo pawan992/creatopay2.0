@@ -5,7 +5,6 @@ import {
   doc,
   getDocs,
   limit,
-  orderBy,
   query,
   serverTimestamp,
   where,
@@ -21,12 +20,26 @@ export async function getArtworkCritiquePins(artworkId, maxItems = 40) {
   const q = query(
     pinsCol,
     where('artworkId', '==', artworkId),
-    orderBy('createdAt', 'asc'),
     limit(maxItems)
   );
 
   const snap = await getDocs(q);
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+
+  // Sort oldest-to-newest in JS so no Firestore composite index is required
+  return list.sort((a, b) => {
+    const aMs = a.createdAt?.toMillis
+      ? a.createdAt.toMillis()
+      : a.createdAt instanceof Date
+      ? a.createdAt.getTime()
+      : 0;
+    const bMs = b.createdAt?.toMillis
+      ? b.createdAt.toMillis()
+      : b.createdAt instanceof Date
+      ? b.createdAt.getTime()
+      : 0;
+    return aMs - bMs;
+  });
 }
 
 export async function addCritiquePin({ artwork, user, userProfile, x, y, note }) {
