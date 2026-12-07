@@ -466,6 +466,39 @@ service cloud.firestore {
 
       allow delete: if isSignedIn()
         && (resource.data.artistId == request.auth.uid || isAdmin());
+
+        // V6 Batch 4: Real-Time Commission Chat Messages (Text + Image Attachments)
+      match /messages/{messageId} {
+        allow read: if isSignedIn()
+          && (
+            get(/databases/$(database)/documents/commissionInquiries/$(inquiryId)).data.artistId == request.auth.uid
+            || get(/databases/$(database)/documents/commissionInquiries/$(inquiryId)).data.senderUid == request.auth.uid
+            || isAdmin()
+          );
+
+        allow create: if isNotDisabled()
+          && request.resource.data.senderUid == request.auth.uid
+          && (
+            get(/databases/$(database)/documents/commissionInquiries/$(inquiryId)).data.artistId == request.auth.uid
+            || get(/databases/$(database)/documents/commissionInquiries/$(inquiryId)).data.senderUid == request.auth.uid
+          )
+          && request.resource.data.senderName is string
+          && request.resource.data.senderName.size() >= 1
+          && request.resource.data.senderName.size() <= 60
+          && request.resource.data.text is string
+          && request.resource.data.text.size() <= 1000
+          && (!('imageUrl' in request.resource.data)
+              || request.resource.data.imageUrl == ''
+              || (request.resource.data.imageUrl is string
+                  && request.resource.data.imageUrl.matches('^https://.*')
+                  && request.resource.data.imageUrl.size() <= 500))
+          && (
+            request.resource.data.text.size() >= 1
+            || ('imageUrl' in request.resource.data && request.resource.data.imageUrl.size() > 0)
+          );
+
+        allow update, delete: if false;
+      }
     }
 
     // 13. SITE CONFIG

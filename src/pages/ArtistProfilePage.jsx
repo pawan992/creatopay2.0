@@ -21,6 +21,7 @@ import {
   Loader2,
   Mail,
   MapPin,
+  MessageSquare,
   Palette,
   Trash2,
   Upload,
@@ -48,6 +49,7 @@ import {
 import {
   deleteCommissionInquiry,
   getArtistCommissionInquiries,
+  getSentCommissionInquiries,
   updateCommissionInquiryStatus,
 } from '../services/commissionService';
 import { validateImageFile } from '../services/cloudinaryService';
@@ -61,6 +63,7 @@ import FollowButton from '../components/artist/FollowButton';
 import SupportArtistModal from '../components/artist/SupportArtistModal';
 import PortfolioCollectionModal from '../components/artist/PortfolioCollectionModal';
 import CommissionInquiryModal from '../components/artist/CommissionInquiryModal';
+import CommissionChatDrawer from '../components/artist/CommissionChatDrawer';
 import ConfirmationModal from '../components/common/ConfirmationModal';
 import LoadingSpinner from '../components/common/LoadingSpinner';
 import EmptyState from '../components/common/EmptyState';
@@ -96,6 +99,8 @@ export default function ArtistProfilePage({ handleParam = null }) {
   const [artworks, setArtworks] = useState([]);
   const [collections, setCollections] = useState([]);
   const [inquiries, setInquiries] = useState([]);
+  const [sentInquiries, setSentInquiries] = useState([]);
+  const [inquiryView, setInquiryView] = useState('received'); // 'received' | 'sent'
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -122,6 +127,7 @@ export default function ArtistProfilePage({ handleParam = null }) {
   const [commissionModalOpen, setCommissionModalOpen] = useState(false);
   const [supportModalOpen, setSupportModalOpen] = useState(false);
   const [busyInquiryId, setBusyInquiryId] = useState('');
+  const [activeChatInquiry, setActiveChatInquiry] = useState(null);
 
   // Edit profile state
   const [editing, setEditing] = useState(false);
@@ -177,14 +183,18 @@ export default function ArtistProfilePage({ handleParam = null }) {
         setResolvedUid(targetUid);
         const viewerIsOwner = Boolean(user?.uid && user.uid === targetUid);
 
-        const [profileData, artworkData, collectionData, inquiryData] = await Promise.all([
-          getUserProfileById(targetUid),
-          getArtworksByArtist(targetUid, viewerIsOwner),
-          getArtistCollections(targetUid).catch(() => []),
-          viewerIsOwner
-            ? getArtistCommissionInquiries(targetUid).catch(() => [])
-            : Promise.resolve([]),
-        ]);
+        const [profileData, artworkData, collectionData, inquiryData, sentInquiryData] =
+          await Promise.all([
+            getUserProfileById(targetUid),
+            getArtworksByArtist(targetUid, viewerIsOwner),
+            getArtistCollections(targetUid).catch(() => []),
+            viewerIsOwner
+              ? getArtistCommissionInquiries(targetUid).catch(() => [])
+              : Promise.resolve([]),
+            viewerIsOwner
+              ? getSentCommissionInquiries(targetUid).catch(() => [])
+              : Promise.resolve([]),
+          ]);
 
         if (!active) return;
 
@@ -196,9 +206,27 @@ export default function ArtistProfilePage({ handleParam = null }) {
           setArtworks(artworkData);
           setCollections(collectionData);
           setInquiries(inquiryData);
+          setSentInquiries(sentInquiryData);
 
           if (viewerIsOwner && searchParams.get('tab') === 'inquiries') {
             setActiveTab('inquiries');
+            const requestedView = searchParams.get('view') === 'sent' ? 'sent' : 'received';
+            setInquiryView(requestedView);
+
+            // Auto-open Commission Chat Drawer if notification link has ?chat=<inquiryId>
+            const chatId = searchParams.get('chat');
+            if (chatId) {
+              const foundInReceived = inquiryData.find((i) => i.id === chatId);
+              const foundInSent = sentInquiryData.find((i) => i.id === chatId);
+
+              if (foundInReceived) {
+                setInquiryView('received');
+                setActiveChatInquiry(foundInReceived);
+              } else if (foundInSent) {
+                setInquiryView('sent');
+                setActiveChatInquiry(foundInSent);
+              }
+            }
           } else {
             setActiveTab('artworks');
           }
@@ -503,9 +531,23 @@ export default function ArtistProfilePage({ handleParam = null }) {
     setActiveTab(tabName);
     setSelectedCollectionId(null);
     if (tabName === 'inquiries') {
-      setSearchParams({ tab: 'inquiries' }, { replace: true });
-    } else if (searchParams.has('tab')) {
+      setSearchParams({ tab: 'inquiries', view: inquiryView }, { replace: true });
+    } else if (searchParams.has('tab') || searchParams.has('view') || searchParams.has('chat')) {
       setSearchParams({}, { replace: true });
+    }
+  };
+
+  const selectInquirySubTab = (viewName) => {
+    setInquiryView(viewName);
+    setSearchParams({ tab: 'inquiries', view: viewName }, { replace: true });
+  };
+
+  const handleCloseChatDrawer = () => {
+    setActiveChatInquiry(null);
+    if (searchParams.has('chat')) {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('chat');
+      setSearchParams(nextParams, { replace: true });
     }
   };
 
@@ -1409,10 +1451,93 @@ export default function ArtistProfilePage({ handleParam = null }) {
         </section>
       )}
 
-      {/* TAB 3: OWNER-ONLY COMMISSION INQUIRIES INBOX */}
+      {/* TAB 3: OWNER-ONLY COMMISSION INQUIRIES INBOX (RECEIVED + SENT REQUESTS) */}
       {isOwnProfile && activeTab === 'inquiries' && (
         <section className="mt-8">
-          {inquiries.length === 0 ? (
+          {/* Sub-tabs: Received (Artist) vs Sent (Client) */}
+          <div className="mb-6 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => selectInquirySubTab('received')}
+              className={`rounded-full px-4 py-1.5 text-xs font-bold transition ${
+                inquiryView === 'received'
+                  ? 'bg-accent-violet text-white shadow-glow'
+                  : 'border border-white/10 bg-white/5 text-ink-secondary hover:text-white'
+              }`}
+            >
+              Received ({inquiries.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => selectInquirySubTab('sent')}
+              className={`rounded-full px-4 py-1.5 text-xs font-bold transition ${
+                inquiryView === 'sent'
+                  ? 'bg-accent-gold text-[#090812] shadow-goldGlow'
+                  : 'border border-white/10 bg-white/5 text-ink-secondary hover:text-white'
+              }`}
+            >
+              Sent Requests ({sentInquiries.length})
+            </button>
+          </div>
+
+          {inquiryView === 'sent' ? (
+            sentInquiries.length === 0 ? (
+              <EmptyState
+                icon={Briefcase}
+                title="No sent commission requests yet"
+                description="When you send a commission brief to an artist, your live chat thread will appear here."
+              />
+            ) : (
+              <div className="space-y-4">
+                {sentInquiries.map((inq) => (
+                  <article key={inq.id} className="card-surface border-white/10 p-5 sm:p-6">
+                    <div className="flex flex-wrap items-start justify-between gap-4">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <Link
+                            to={`/artist/${inq.artistId}`}
+                            className="text-base font-bold text-white hover:text-accent-gold"
+                          >
+                            {inq.artistName || 'Artist'}
+                          </Link>
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize ${
+                              inq.status === 'new'
+                                ? 'bg-accent-gold/20 text-accent-gold'
+                                : inq.status === 'replied'
+                                ? 'bg-emerald-500/15 text-emerald-300'
+                                : 'bg-white/10 text-ink-muted'
+                            }`}
+                          >
+                            {inq.status}
+                          </span>
+                          <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-semibold text-accent-violet">
+                            Budget: {inq.budget}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-ink-muted">
+                          Sent on {formatInquiryDate(inq.createdAt)}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setActiveChatInquiry(inq)}
+                        className="btn-primary py-1.5 text-xs"
+                      >
+                        <MessageSquare className="h-3.5 w-3.5" />
+                        Open Chat
+                      </button>
+                    </div>
+
+                    <p className="mt-4 whitespace-pre-line rounded-xl border border-white/10 bg-canvas/60 p-4 text-sm leading-relaxed text-ink-secondary">
+                      {inq.projectDetails}
+                    </p>
+                  </article>
+                ))}
+              </div>
+            )
+          ) : inquiries.length === 0 ? (
             <EmptyState
               icon={Briefcase}
               title="No commission inquiries yet"
@@ -1467,6 +1592,14 @@ export default function ArtistProfilePage({ handleParam = null }) {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setActiveChatInquiry(inq)}
+                          className="btn-primary py-1.5 text-xs"
+                        >
+                          <MessageSquare className="h-3.5 w-3.5" />
+                          Open Chat
+                        </button>
                         {inq.status !== 'replied' && (
                           <button
                             type="button"
@@ -1572,6 +1705,13 @@ export default function ArtistProfilePage({ handleParam = null }) {
         isOpen={commissionModalOpen}
         artist={artist}
         onClose={() => setCommissionModalOpen(false)}
+      />
+
+      {/* Real-Time Commission Chat Drawer */}
+      <CommissionChatDrawer
+        isOpen={Boolean(activeChatInquiry)}
+        inquiry={activeChatInquiry}
+        onClose={handleCloseChatDrawer}
       />
 
       {/* Direct Artist UPI Support Modal */}

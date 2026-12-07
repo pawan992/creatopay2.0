@@ -91,6 +91,26 @@ export async function getArtistCommissionInquiries(artistId, maxItems = 50) {
   return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 }
 
+export async function getSentCommissionInquiries(senderUid, maxItems = 40) {
+  if (!senderUid) return [];
+
+  const q = query(
+    collection(db, 'commissionInquiries'),
+    where('senderUid', '==', senderUid),
+    limit(maxItems)
+  );
+
+  const snap = await getDocs(q);
+  const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+
+  // Sort newest first in JS (avoids Firestore composite index requirement)
+  return list.sort((a, b) => {
+    const aMs = a.createdAt?.toMillis ? a.createdAt.toMillis() : 0;
+    const bMs = b.createdAt?.toMillis ? b.createdAt.toMillis() : 0;
+    return bMs - aMs;
+  });
+}
+
 export async function updateCommissionInquiryStatus(inquiryId, status) {
   if (!inquiryId || !VALID_INQUIRY_STATUSES.includes(status)) {
     throw new Error('Invalid inquiry status.');
